@@ -6639,7 +6639,7 @@ dialog.rack-form-dialog:not([open]) {
   user-select: text;
   -webkit-user-select: text;
   background: #05070a;
-  color: #d4f7d4;
+  color: #ffffff;
   border: 2px solid var(--line);
   border-radius: 16px;
   padding: 1rem;
@@ -6714,7 +6714,7 @@ dialog.rack-form-dialog:not([open]) {
 .cli-system-link {
   display: inline-block;
   margin-top: 0.7rem;
-  color: #9eff9e;
+  color: #ffffff;
   text-decoration: underline;
 }
 
@@ -6726,7 +6726,7 @@ dialog.rack-form-dialog:not([open]) {
 
 .cli-input-row textarea {
   background: #05070a !important;
-  color: #d4f7d4 !important;
+  color: #ffffff !important;
   border-color: var(--line) !important;
   font-family: 'Space Mono', ui-monospace, monospace !important;
   min-height: 44px !important;
@@ -10530,4 +10530,16 @@ textarea:focus-visible {
 /* Theme cards: leave room for hover lift/shadow so nothing is cut off at the panel edge. */
 .theme-picker-grid {
   padding: 4px;
+}
+
+/* CLI command field: same neutral white text and caret as the terminal output in every theme. */
+.cli-input-row textarea,
+.cli-input-row input,
+.mobile-cli-shell .cli-input-row textarea {
+  color: #ffffff !important;
+  caret-color: #ffffff !important;
+}
+.cli-input-row textarea::placeholder,
+.mobile-cli-shell .cli-input-row textarea::placeholder {
+  color: rgba(255, 255, 255, 0.5) !important;
 }
