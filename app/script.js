@@ -3878,7 +3878,18 @@ function render(options = {}) {
   stats.textContent = `${filtered.length} visible / ${items.length} total • ${totalConnections(items)} links`;
   boards.innerHTML = '';
 
+  // While searching or filtering, only categories with matches are shown.
+  const filtering = Boolean(searchInput.value.trim()) || filterType.value !== 'all';
+  if (filtering && !filtered.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-state empty-state-compact boards-no-match';
+    empty.textContent = 'No resources match your search.';
+    boards.appendChild(empty);
+    return;
+  }
+
   Object.entries(groups).forEach(([type, list]) => {
+    if (filtering && !list.length) return;
     const col = document.createElement('section');
     col.className = 'column';
     col.innerHTML = `<h3>${label(type)} (${list.length})</h3>`;
