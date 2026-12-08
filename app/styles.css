@@ -6649,7 +6649,7 @@ dialog.rack-form-dialog:not([open]) {
 
 .cli-terminal::selection,
 .cli-terminal *::selection {
-  background: #f4d371;
+  background: var(--yellow);
   color: #05070a;
 }
 
@@ -6699,7 +6699,7 @@ dialog.rack-form-dialog:not([open]) {
 .cli-screen-cursor {
   display: inline-block;
   min-width: 0.62em;
-  background: #f4d371 !important;
+  background: var(--yellow) !important;
   color: #05070a !important;
   border-radius: 1px;
   animation: cli-cursor-blink 1s steps(1, end) infinite;
@@ -10457,7 +10457,15 @@ textarea:focus-visible {
 /* CLI: collapsible "Commands" panel (desktop). */
 .cli-command-rail-label { display: none; }
 @media (min-width: 1101px) {
-  .cli-shell-desktop { transition: grid-template-columns 0.2s ease; }
+  .cli-shell-desktop { transition: grid-template-columns 0.32s cubic-bezier(0.4, 0, 0.2, 1); }
+  .cli-shell-desktop .cli-command-panel { transition: padding 0.32s cubic-bezier(0.4, 0, 0.2, 1); }
+  .cli-shell-desktop .cli-command-panel > :not(.cli-command-head),
+  .cli-shell-desktop .cli-command-head-text { transition: opacity 0.15s ease; }
+  /* While the panel changes width its content is faded out, so nothing reflows visibly. */
+  .cli-shell-desktop.commands-fading .cli-command-panel { overflow: hidden; }
+  .cli-shell-desktop.commands-fading .cli-command-panel > :not(.cli-command-head),
+  .cli-shell-desktop.commands-fading .cli-command-head-text { opacity: 0; }
+  @keyframes cli-rail-label-in { from { opacity: 0; } to { opacity: 1; } }
   .cli-command-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.6rem; }
   .cli-command-head-text { min-width: 0; }
   .cli-command-toggle {
@@ -10474,7 +10482,7 @@ textarea:focus-visible {
     cursor: pointer;
   }
   .cli-command-toggle:hover { background: color-mix(in srgb, var(--yellow) 30%, var(--panel)); }
-  .cli-command-toggle svg { transition: transform 0.2s ease; }
+  .cli-command-toggle svg { transition: transform 0.32s cubic-bezier(0.4, 0, 0.2, 1); }
 
   .cli-shell-desktop.commands-collapsed { grid-template-columns: minmax(0, 1fr) 58px; }
   .cli-shell-desktop.commands-collapsed .cli-command-panel {
@@ -10494,6 +10502,7 @@ textarea:focus-visible {
     font: 900 0.85rem/1 'Space Mono', monospace;
     letter-spacing: 0.04em;
     color: var(--text);
+    animation: cli-rail-label-in 0.2s ease both;
   }
 }
 
