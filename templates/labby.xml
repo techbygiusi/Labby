@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Container version="2">
   <Name>Labby</Name>
-  <Repository>techbygiusi/labby:1.0.14</Repository>
+  <Repository>techbygiusi/labby:1.0.15</Repository>
   <Registry>https://hub.docker.com/r/techbygiusi/labby</Registry>
   <Network>bridge</Network>
   <Shell>sh</Shell>
@@ -16,7 +16,7 @@
   <TemplateURL>https://raw.githubusercontent.com/techbygiusi/Labby/main/templates/labby.xml</TemplateURL>
   <ReadMe>https://raw.githubusercontent.com/techbygiusi/Labby/main/UNRAID.md</ReadMe>
   <Requires>Docker must be enabled. The selected host port must be available and the appdata path must be writable.</Requires>
-  <Changes>Version 1.0.14: Updated Tree and Graph views, improved mobile rack editing, command deletion, customized dropdowns and backup log controls.</Changes>
+  <Changes>Version 1.0.15: Labby Companion browser extension, graph-first topology with theme-coloured lines and reworked tree view, Crimson theme and per-theme colours, restricted CORS with optional CORS_ORIGINS and hardened ping.</Changes>
   <Date>2026-11-01</Date>
   <License>AGPL-3.0-only</License>
   <Screenshot>https://github.com/user-attachments/assets/f8d9602b-c235-4626-ac31-2f3c032c8983</Screenshot>

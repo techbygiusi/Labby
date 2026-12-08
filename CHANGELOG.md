@@ -36,5 +36,5 @@
 - `GET /api/agent/inventory` also returns the calling key's `scopes`, so clients can hide actions the key may not use
 
 ### 🐳 Docker / Unraid
-- The Docker image for 1.0.15 is not published yet; the Unraid template still points to `techbygiusi/labby:1.0.14`
+- Docker image `techbygiusi/labby:1.0.15` (also `latest`); the Unraid template points to 1.0.15
 - Unraid template: optional advanced variable `CORS_ORIGINS`
