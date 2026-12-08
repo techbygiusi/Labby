@@ -10581,3 +10581,19 @@ textarea:focus-visible {
     height: 0 !important;
   }
 }
+
+/* Mobile / narrow windows: the start page (topology boards) scrolls without a
+   visible scrollbar as well. */
+@media (max-width: 1100px) {
+  main.phone-grid > .panel-center,
+  main.phone-grid > .panel-center .boards {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none;
+  }
+  main.phone-grid > .panel-center::-webkit-scrollbar,
+  main.phone-grid > .panel-center .boards::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+}
