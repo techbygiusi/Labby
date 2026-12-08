@@ -1,6 +1,5 @@
-/* Isolated Tree/Graph prototype. This file is not part of the production app. */
+/* Topology Explorer: Tree view (outline) and Graph view wiring. */
 (() => {
-  const networkDeviceKinds = new Set(['router-gateway', 'switch', 'access-point']);
   const state = { query: '', selectedId: '', mode: 'tree' };
 
   const esc = (value) => String(value ?? '')
@@ -48,125 +47,159 @@
     return `<span class="proto-status ${esc(status)}" title="${esc(status || 'No status')}"></span>`;
   }
 
-  function linkedHardwareParent(item, candidates) {
-    const ids = new Set((item.connections || []).map(String));
-    const linked = candidates.filter((candidate) => candidate.id !== item.id &&
-      (ids.has(String(candidate.id)) || (candidate.connections || []).map(String).includes(String(item.id))));
-    if (item.hardwareKind === 'switch') return linked.find((entry) => entry.hardwareKind === 'router-gateway') || null;
-    if (item.hardwareKind === 'access-point') return linked.find((entry) => entry.hardwareKind === 'switch') || linked.find((entry) => entry.hardwareKind === 'router-gateway') || null;
-    return linked.find((entry) => entry.hardwareKind === 'switch') || linked.find((entry) => entry.hardwareKind === 'router-gateway') || null;
+  // ── Tree view: one calm outline that follows the physical path ──────────
+  // Router → switches / access points → hosts → VMs & LXCs → apps.
+  // Networks and unassigned workloads get their own short lists below.
+  const treeState = { collapsed: new Set() };
+
+  function connectionIds(item) {
+    return (item?.connections || []).map(String);
   }
 
-  function relationshipModel() {
+  function physicalParent(item, hardware) {
+    const id = String(item.id);
+    const linked = hardware.filter((entry) => String(entry.id) !== id
+      && (connectionIds(item).includes(String(entry.id)) || connectionIds(entry).includes(id)));
+    const listsMe = (entry) => connectionIds(entry).includes(id);
+    const router = linked.find((entry) => entry.hardwareKind === 'router-gateway');
+    const switches = linked.filter((entry) => entry.hardwareKind === 'switch');
+    const kind = item.hardwareKind;
+    if (kind === 'router-gateway') return null;
+    if (kind === 'switch') return router || switches.find(listsMe) || null;
+    if (kind === 'access-point') return switches.find(listsMe) || switches[0] || router || null;
+    return switches.find(listsMe) || switches[0] || router || linked.find((entry) => entry.hardwareKind === 'access-point') || null;
+  }
+
+  function treeRank(item) {
+    if (item.type === 'hardware') {
+      if (item.hardwareKind === 'router-gateway') return 0;
+      if (item.hardwareKind === 'switch') return 1;
+      if (item.hardwareKind === 'access-point') return 2;
+      return 3;
+    }
+    if (item.type === 'vm' || item.type === 'lxc') return 4;
+    if (item.type === 'app') return 5;
+    return 6;
+  }
+
+  function byRankThenName(a, b) {
+    return treeRank(a) - treeRank(b) || (a.name || '').localeCompare(b.name || '', undefined, { numeric: true });
+  }
+
+  function treeModel() {
     const list = allItems();
     const ids = new Set(list.map((item) => String(item.id)));
-    const hardware = list.filter((item) => item.type === 'hardware');
     const parents = new Map();
     const children = new Map(list.map((item) => [String(item.id), []]));
-
+    const wouldCycle = (child, parent) => {
+      const guard = new Set();
+      let current = parent;
+      while (current && !guard.has(current)) {
+        if (current === child) return true;
+        guard.add(current);
+        current = parents.get(current) || '';
+      }
+      return false;
+    };
+    const setParent = (item, parent) => {
+      const id = String(item.id);
+      let next = parent ? String(parent) : '';
+      if (!next || !ids.has(next) || next === id || wouldCycle(id, next)) next = '';
+      parents.set(id, next);
+    };
+    const hardware = list.filter((item) => item.type === 'hardware');
+    [...hardware].sort(byRankThenName).forEach((item) => setParent(item, physicalParent(item, hardware)?.id));
     list.forEach((item) => {
-      let parent = '';
-      if (item.type === 'vm' || item.type === 'lxc') parent = item.virtualHostedOn || item.hostedOn || '';
-      else if (item.type === 'app') parent = item.appHostedOn || '';
-      // Network connections are relationships, not hosting parents. Keeping
-      // physical hardware as roots ensures hosts remain in Compute & Storage.
-      else if (item.type === 'hardware') parent = '';
-      parent = ids.has(String(parent)) && String(parent) !== String(item.id) ? String(parent) : '';
-      parents.set(String(item.id), parent);
-      if (parent) children.get(parent)?.push(item);
+      if (item.type === 'vm' || item.type === 'lxc') setParent(item, item.virtualHostedOn || item.hostedOn);
+      else if (item.type === 'app') setParent(item, item.appHostedOn);
+      else if (item.type !== 'hardware') parents.set(String(item.id), '');
     });
-
-    children.forEach((entries) => entries.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true })));
+    parents.forEach((parent, id) => {
+      const entry = itemById(id);
+      if (parent && entry) children.get(parent)?.push(entry);
+    });
+    children.forEach((entries) => entries.sort(byRankThenName));
     return { parents, children };
   }
 
-  function selectedRelations(item, model) {
-    if (!item) return [];
-    const related = new Map();
-    const parent = itemById(model.parents.get(String(item.id)));
-    if (parent) related.set(String(parent.id), parent);
-    (model.children.get(String(item.id)) || []).forEach((entry) => related.set(String(entry.id), entry));
-    (item.connections || []).forEach((id) => {
-      const entry = itemById(id);
-      if (entry) related.set(String(entry.id), entry);
-    });
-    allItems().forEach((entry) => {
-      if ((entry.connections || []).map(String).includes(String(item.id))) related.set(String(entry.id), entry);
-    });
-    return [...related.values()];
-  }
-
-  function statsHtml() {
-    const list = allItems();
-    const networkDevices = list.filter((item) => item.type === 'hardware' && networkDeviceKinds.has(item.hardwareKind)).length;
-    const stats = [
-      ['Resources', list.length],
-      ['Hardware', list.filter((item) => item.type === 'hardware' && !networkDeviceKinds.has(item.hardwareKind)).length],
-      ['Network devices', networkDevices],
-      ['Workloads', list.filter((item) => item.type === 'vm' || item.type === 'lxc').length],
-      ['Applications', list.filter((item) => item.type === 'app').length],
-    ];
-    return `<div class="proto-stats">${stats.map(([name, value], index) => `<div class="proto-stat proto-stat-${index}"><span>${esc(name)}</span><strong>${value}</strong></div>`).join('')}</div>`;
-  }
-
-  function toolbarHtml(mode) {
-    const action = mode === 'tree'
-      ? '<button class="proto-mini-btn" data-proto-expand>＋ Expand all</button><button class="proto-mini-btn" data-proto-collapse>− Collapse all</button>'
-      : '<button class="proto-mini-btn" data-proto-clear>◎ Reset map</button>';
-    const key = mode === 'graph'
-      ? '<div class="proto-graph-legend"><span><i></i>Hosting</span><span class="explicit"><i></i>Connected</span></div>'
-      : '<div class="proto-view-key"><span class="proto-key hardware">Hardware</span><span class="proto-key workload">VM/LXC</span><span class="proto-key app">App</span><span class="proto-key network">Network</span></div>';
-    const primary = mode === 'tree'
-      ? `<label class="proto-search"><input type="search" data-proto-search placeholder="Search name, IP, type or subnet..." value="${esc(state.query)}"></label>`
-      : '<div class="proto-graph-help"><strong>Drag to move · Scroll to zoom</strong><span>Real topology layout with connected nodes.</span></div>';
-    return `<div class="proto-toolbar">
-      ${primary}
-      ${key}
-      <div class="proto-toolbar-actions">${action}</div>
+  function treeToolbarHtml() {
+    return `<div class="lt-toolbar">
+      <input type="search" class="lt-search" data-proto-search placeholder="Search name, IP, type or subnet..." value="${esc(state.query)}" autocomplete="off" spellcheck="false" aria-label="Search topology" />
+      <div class="lt-toolbar-actions">
+        <button type="button" class="proto-mini-btn" data-proto-expand>Expand all</button>
+        <button type="button" class="proto-mini-btn" data-proto-collapse>Collapse all</button>
+      </div>
     </div>`;
   }
 
-  function inspectorHtml(model) {
-    const item = itemById(state.selectedId);
-    if (!item) return `<div class="proto-inspector-sticky"><div class="proto-inspector-empty"><span class="proto-empty-icon">◎</span><strong>Select a resource</strong><span>Details and direct relationships appear here.</span></div></div>`;
-    const relations = selectedRelations(item, model);
+  function detailsHtml(item, model) {
+    const parent = itemById(model.parents.get(String(item.id)));
+    const links = [];
+    connectionIds(item).forEach((id) => { const entry = itemById(id); if (entry) links.push(entry); });
+    allItems().forEach((entry) => {
+      if (connectionIds(entry).includes(String(item.id)) && !links.includes(entry) && entry !== parent) links.push(entry);
+    });
+    const childIds = new Set((model.children.get(String(item.id)) || []).map((entry) => String(entry.id)));
+    const related = links.filter((entry) => entry !== parent && !childIds.has(String(entry.id)));
+    const url = item.webUrl || '';
     const rows = [
       ['Type', typeName(item)],
-      ['IP / URL', itemIp(item) || item.webUrl || '—'],
-      ['Status', statusName(item) || 'Not set'],
-      ['Description', item.description || '—'],
-    ];
-    return `<div class="proto-inspector-sticky">
-      <div><div class="proto-node-symbol">${esc(itemSymbol(item))}</div></div>
-      <div><h4>${esc(item.name || 'Unnamed')}</h4><div class="proto-inspector-type">${esc(typeName(item))}</div></div>
-      <div class="proto-inspector-grid">${rows.map(([key, value]) => `<div class="proto-info-row"><span>${esc(key)}</span><strong>${esc(value)}</strong></div>`).join('')}</div>
-      <div><div class="proto-inspector-type">Direct relationships · ${relations.length}</div><div class="proto-relations">${relations.length ? relations.map((entry) => `<span class="proto-relation-pill">${esc(entry.name)}</span>`).join('') : '<span class="proto-relation-pill">None</span>'}</div></div>
-    </div>`;
+      item.type === 'network' ? ['Subnet', [item.subnet, item.gateway && `GW ${item.gateway}`].filter(Boolean).join(' · ')] : ['IP', itemIp(item)],
+      ['Web', url],
+      ['Status', statusName(item) ? statusName(item).charAt(0).toUpperCase() + statusName(item).slice(1) : ''],
+      ['OS', item.os],
+      [item.type === 'hardware' ? 'Uplink' : 'Runs on', parent?.name],
+      ['Description', item.description],
+    ].filter(([, value]) => value);
+    const linkHtml = related.length
+      ? `<div class="lt-detail-row"><span>Connected</span><div class="lt-links">${related.map((entry) => `<button type="button" class="lt-link" data-lt-select="${esc(entry.id)}">${esc(entry.name || 'Unnamed')}</button>`).join('')}</div></div>`
+      : '';
+    return `<div class="lt-details">${rows.map(([key, value]) => `<div class="lt-detail-row"><span>${esc(key)}</span><strong>${key === 'Web' ? `<a href="${esc(value)}" target="_blank" rel="noopener">${esc(value)}</a>` : esc(value)}</strong></div>`).join('')}${linkHtml}</div>`;
   }
 
-  function nodeHtml(item, model, visible, trail = new Set()) {
+  function treeNodeHtml(item, model, visible, matches, trail = new Set()) {
     const id = String(item.id);
     if (trail.has(id) || (visible && !visible.has(id))) return '';
     const nextTrail = new Set(trail).add(id);
-    const children = (model.children.get(id) || []).filter((entry) => !visible || visible.has(String(entry.id)));
-    const childHtml = children.map((entry) => nodeHtml(entry, model, visible, nextTrail)).join('');
-    const hasChildren = Boolean(childHtml);
-    const meta = [typeName(item), itemIp(item)].filter(Boolean).join(' · ');
-    const selected = state.selectedId === id ? ' proto-node-selected' : '';
-    if (!hasChildren) {
-      return `<article class="proto-tree-node proto-node-leaf${selected}" data-proto-node="${esc(id)}"><div class="proto-node-summary"><span class="proto-node-symbol">${esc(itemSymbol(item))}</span><span class="proto-node-copy"><strong>${esc(item.name || 'Unnamed')}</strong><small>${esc(meta)}</small></span><span class="proto-node-meta">${statusDot(item)}</span></div></article>`;
-    }
-    return `<details class="proto-tree-node${selected}" data-proto-node="${esc(id)}" open><summary class="proto-node-summary"><span class="proto-node-symbol">${esc(itemSymbol(item))}</span><span class="proto-node-copy"><strong>${esc(item.name || 'Unnamed')}</strong><small>${esc(meta)}</small></span><span class="proto-node-meta">${statusDot(item)}<span class="proto-child-count">${children.length}</span></span></summary><div class="proto-tree-children">${childHtml}</div></details>`;
+    const kids = (model.children.get(id) || []).filter((entry) => !visible || visible.has(String(entry.id)));
+    const open = visible ? true : !treeState.collapsed.has(id);
+    const selected = state.selectedId === id;
+    const meta = item.type === 'network'
+      ? [item.subnet, item.vlanId && `VLAN ${item.vlanId}`].filter(Boolean).join(' · ')
+      : item.type === 'app'
+        ? (String(item.webUrl || '').replace(/^[a-z]+:\/\//i, '').replace(/\/$/, '') || itemIp(item))
+        : itemIp(item);
+    const toggle = kids.length
+      ? `<button type="button" class="lt-toggle" data-lt-toggle="${esc(id)}" aria-expanded="${open}" aria-label="${open ? 'Collapse' : 'Expand'} ${esc(item.name || '')}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
+      : '<span class="lt-toggle-spacer"></span>';
+    const childHtml = kids.length && open
+      ? `<ul class="lt-children" role="group">${kids.map((entry) => treeNodeHtml(entry, model, visible, matches, nextTrail)).join('')}</ul>`
+      : '';
+    return `<li class="lt-node" role="treeitem" aria-expanded="${kids.length ? open : ''}" aria-selected="${selected}">
+      <div class="lt-row${selected ? ' is-selected' : ''}${matches && matches.has(id) ? ' is-match' : ''}" data-lt-row="${esc(id)}">
+        ${toggle}
+        <span class="lt-icon" aria-hidden="true">${esc(itemSymbol(item))}</span>
+        <span class="lt-main"><strong class="lt-name">${esc(item.name || 'Unnamed')}</strong><span class="lt-type">${esc(typeName(item))}</span></span>
+        <span class="lt-meta">${esc(meta)}</span>
+        ${kids.length && !open ? `<span class="lt-count" title="${kids.length} hidden">${kids.length}</span>` : ''}
+        ${item.type === 'network' ? '<span class="proto-status"></span>' : statusDot(item)}
+      </div>
+      ${selected ? detailsHtml(item, model) : ''}
+      ${childHtml}
+    </li>`;
   }
 
   function renderTree(root, model) {
     const list = allItems();
     const query = state.query.trim().toLowerCase();
     let visible = null;
+    let matches = null;
     if (query) {
       visible = new Set();
+      matches = new Set();
       list.filter((item) => itemSearchText(item).includes(query)).forEach((item) => {
         let id = String(item.id);
+        matches.add(id);
         visible.add(id);
         const guard = new Set();
         while (model.parents.get(id) && !guard.has(id)) {
@@ -176,159 +209,85 @@
         }
       });
     }
-
     const roots = list.filter((item) => !model.parents.get(String(item.id)) && (!visible || visible.has(String(item.id))));
-    const groups = [
-      { title: 'Network foundation', sub: 'Networks, gateways, switches and access points', match: (item) => item.type === 'network' || (item.type === 'hardware' && networkDeviceKinds.has(item.hardwareKind)) },
-      { title: 'Compute & storage', sub: 'Physical hosts, hypervisors, NAS and infrastructure', match: (item) => item.type === 'hardware' && !networkDeviceKinds.has(item.hardwareKind) },
-      { title: 'Unassigned workloads', sub: 'Resources without a valid parent relationship', match: (item) => item.type !== 'hardware' && item.type !== 'network' },
-    ];
-    const sections = groups.map((group) => {
-      const entries = roots.filter(group.match);
-      if (!entries.length && query) return '';
-      const body = entries.length ? entries.map((item) => nodeHtml(item, model, visible)).join('') : '<div class="proto-empty">No resources in this section.</div>';
-      return `<section class="proto-group"><div class="proto-group-head"><div class="proto-group-title"><strong>${group.title}</strong><small>${group.sub}</small></div><span class="proto-count">${entries.length}</span></div><div class="proto-tree-roots">${body}</div></section>`;
-    }).join('');
-    root.querySelector('.proto-main').innerHTML = sections || '<div class="proto-empty">No resources match this search.</div>';
+    const sections = [
+      { title: 'Infrastructure', entries: roots.filter((item) => item.type === 'hardware') },
+      { title: 'Networks', entries: roots.filter((item) => item.type === 'network') },
+      { title: 'Not assigned', entries: roots.filter((item) => item.type !== 'hardware' && item.type !== 'network') },
+    ].filter((section) => section.entries.length);
+    const summary = query
+      ? `<p class="lt-summary">${matches.size} ${matches.size === 1 ? 'match' : 'matches'}</p>`
+      : '';
+    root.querySelector('.lt-body').innerHTML = summary + (sections.length
+      ? sections.map((section) => `<section class="lt-section"><h3 class="lt-section-title">${section.title}<span>${section.entries.length}</span></h3><ul class="lt-tree" role="tree">${section.entries.sort(byRankThenName).map((item) => treeNodeHtml(item, model, visible, matches)).join('')}</ul></section>`).join('')
+      : `<p class="lt-empty">${query ? 'No resources match this search.' : 'No resources yet.'}</p>`);
   }
 
-  function graphLane(item) {
-    if (item.type === 'network' || (item.type === 'hardware' && networkDeviceKinds.has(item.hardwareKind))) return 0;
-    if (item.type === 'hardware') return 1;
-    if (item.type === 'vm' || item.type === 'lxc') return 2;
-    return 3;
-  }
-
-  function graphEdges(model) {
-    const result = [];
-    const seen = new Set();
-    const add = (source, target, kind) => {
-      if (!source || !target || String(source) === String(target)) return;
-      const key = [String(source), String(target)].sort().join('::');
-      if (seen.has(key)) return;
-      seen.add(key);
-      result.push({ source: String(source), target: String(target), kind });
-    };
-    model.parents.forEach((parent, child) => add(parent, child, 'hosting'));
-    allItems().forEach((item) => (item.connections || []).forEach((target) => add(item.id, target, 'explicit')));
-    return result.filter((edge) => itemById(edge.source) && itemById(edge.target));
-  }
-
-  function nodeCardHtml(item) {
-    const queryMuted = state.query && !itemSearchText(item).includes(state.query.toLowerCase()) ? ' is-muted' : '';
-    const active = String(item.id) === state.selectedId ? ' is-active' : '';
-    return `<button type="button" class="proto-graph-node${queryMuted}${active}" data-proto-graph-node="${esc(item.id)}"><span class="proto-node-symbol">${esc(itemSymbol(item))}</span><span class="proto-node-copy"><strong>${esc(item.name || 'Unnamed')}</strong><small>${esc(itemIp(item) || typeName(item))}</small></span><span class="proto-node-kind">${esc(item.type === 'hardware' ? (item.hardwareKind || 'hardware') : item.type)}</span></button>`;
-  }
-
-  function drawGraph(root, edges) {
-    const board = root.querySelector('.proto-graph-board');
-    const svg = root.querySelector('.proto-graph-links');
-    if (!board || !svg) return;
-    const boardRect = board.getBoundingClientRect();
-    const width = Math.max(board.scrollWidth, board.clientWidth);
-    const height = Math.max(board.scrollHeight, board.clientHeight);
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.innerHTML = '<defs><marker id="proto-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"></path></marker></defs>';
-    edges.forEach((edge) => {
-      const source = root.querySelector(`[data-proto-graph-node="${CSS.escape(edge.source)}"]`);
-      const target = root.querySelector(`[data-proto-graph-node="${CSS.escape(edge.target)}"]`);
-      if (!source || !target) return;
-      const a = source.getBoundingClientRect();
-      const b = target.getBoundingClientRect();
-      const downward = b.top >= a.top;
-      const x1 = a.left + a.width / 2 - boardRect.left;
-      const y1 = (downward ? a.bottom : a.top) - boardRect.top;
-      const x2 = b.left + b.width / 2 - boardRect.left;
-      const y2 = (downward ? b.top : b.bottom) - boardRect.top;
-      const bend = Math.max(34, Math.abs(y2 - y1) * .42);
-      const muted = state.selectedId && edge.source !== state.selectedId && edge.target !== state.selectedId;
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', `M ${x1} ${y1} C ${x1} ${y1 + (downward ? bend : -bend)}, ${x2} ${y2 - (downward ? bend : -bend)}, ${x2} ${y2}`);
-      path.setAttribute('class', `proto-edge ${edge.kind}${muted ? ' is-muted' : ''}`);
-      path.setAttribute('marker-end', 'url(#proto-arrow)');
-      svg.appendChild(path);
-    });
-  }
-
-  function renderGraph(root, model) {
-    const lanes = [
-      ['01 · Network', 'Networks, routers, switches & access points'],
-      ['02 · Hardware', 'Hosts, hypervisors, storage & physical devices'],
-      ['03 · Workloads', 'Virtual machines & LXC containers'],
-      ['04 · Services', 'Applications & exposed services'],
-    ];
-    const grouped = lanes.map(() => []);
-    allItems().forEach((item) => grouped[graphLane(item)].push(item));
-    grouped.forEach((entries) => entries.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true })));
-    const maxCount = Math.max(1, ...grouped.map((entries) => entries.length));
-    root.querySelector('.proto-main').innerHTML = `<div class="proto-graph-scroll"><div class="proto-graph-board" style="min-height:${Math.max(610, 100 + maxCount * 78)}px"><svg class="proto-graph-links" aria-hidden="true"></svg><div class="proto-graph-lanes">${lanes.map(([title, sub], index) => `<section class="proto-lane"><div class="proto-lane-head"><div><strong>${title}</strong><div class="proto-inspector-type">${sub}</div></div><span>${grouped[index].length}</span></div><div class="proto-lane-nodes">${grouped[index].map(nodeCardHtml).join('') || '<div class="proto-empty">Empty</div>'}</div></section>`).join('')}</div></div></div>`;
-    const edges = graphEdges(model);
-    requestAnimationFrame(() => drawGraph(root, edges));
-    if (window.ResizeObserver) new ResizeObserver(() => drawGraph(root, edges)).observe(root.querySelector('.proto-graph-board'));
-  }
-
-  function bindPrototype(root, model) {
+  function bindTree(root, model) {
     const search = root.querySelector('[data-proto-search]');
     search?.addEventListener('input', () => {
       state.query = search.value;
-      const container = root.closest('#tree-content, #mobile-tree-content') || treeContent;
-      renderInto(container, state.mode);
-      requestAnimationFrame(() => {
-        const next = container.querySelector('[data-proto-search]');
-        next?.focus();
-        if (next) next.selectionStart = next.selectionEnd = next.value.length;
-      });
+      renderTree(root, model);
     });
-    root.querySelector('[data-proto-expand]')?.addEventListener('click', () => root.querySelectorAll('.proto-tree-node').forEach((node) => { if (node.tagName === 'DETAILS') node.open = true; }));
-    root.querySelector('[data-proto-collapse]')?.addEventListener('click', () => root.querySelectorAll('.proto-tree-node').forEach((node) => { if (node.tagName === 'DETAILS') node.open = false; }));
+    root.querySelector('[data-proto-expand]')?.addEventListener('click', () => {
+      treeState.collapsed.clear();
+      renderTree(root, model);
+    });
+    root.querySelector('[data-proto-collapse]')?.addEventListener('click', () => {
+      model.children.forEach((entries, id) => { if (entries.length) treeState.collapsed.add(id); });
+      renderTree(root, model);
+    });
+    root.querySelector('.lt-body').addEventListener('click', (event) => {
+      if (event.target.closest('a')) return;
+      const toggle = event.target.closest('[data-lt-toggle]');
+      if (toggle) {
+        const id = toggle.dataset.ltToggle;
+        if (treeState.collapsed.has(id)) treeState.collapsed.delete(id); else treeState.collapsed.add(id);
+        renderTree(root, model);
+        root.querySelector(`[data-lt-toggle="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+        return;
+      }
+      const jump = event.target.closest('[data-lt-select]');
+      const row = event.target.closest('[data-lt-row]');
+      const id = jump ? jump.dataset.ltSelect : row?.dataset.ltRow;
+      if (!id) return;
+      state.selectedId = state.selectedId === id && !jump ? '' : id;
+      if (jump) {
+        // Make sure the target row is visible.
+        let parent = model.parents.get(id);
+        const guard = new Set();
+        while (parent && !guard.has(parent)) { guard.add(parent); treeState.collapsed.delete(parent); parent = model.parents.get(parent); }
+      }
+      renderTree(root, model);
+      const target = root.querySelector(`[data-lt-row="${CSS.escape(id)}"]`);
+      if (jump) target?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+  }
+
+  function bindGraphControls(root) {
     root.querySelector('[data-proto-clear]')?.addEventListener('click', () => {
       state.selectedId = '';
-      state.query = '';
       const container = root.closest('#tree-content, #mobile-tree-content') || treeContent;
       renderInto(container, state.mode);
     });
-
-    root.querySelectorAll('[data-proto-node]').forEach((node) => node.addEventListener('click', (event) => {
-      event.stopPropagation();
-      state.selectedId = node.dataset.protoNode;
-      root.querySelectorAll('[data-proto-node]').forEach((entry) => entry.classList.toggle('proto-node-selected', entry.dataset.protoNode === state.selectedId));
-      root.querySelector('.proto-inspector').innerHTML = inspectorHtml(model);
-    }));
-
-    const edges = graphEdges(model);
-    root.querySelectorAll('[data-proto-graph-node]').forEach((node) => node.addEventListener('click', () => {
-      state.selectedId = node.dataset.protoGraphNode;
-      const connected = new Set([state.selectedId]);
-      edges.forEach((edge) => { if (edge.source === state.selectedId) connected.add(edge.target); if (edge.target === state.selectedId) connected.add(edge.source); });
-      root.querySelectorAll('[data-proto-graph-node]').forEach((entry) => {
-        entry.classList.toggle('is-active', entry.dataset.protoGraphNode === state.selectedId);
-        entry.classList.toggle('is-muted', !connected.has(entry.dataset.protoGraphNode));
-      });
-      root.querySelector('.proto-inspector').innerHTML = inspectorHtml(model);
-      drawGraph(root, edges);
-    }));
   }
 
   function renderInto(container, mode) {
     if (!container) return;
     state.mode = mode;
-    const model = relationshipModel();
     container.classList.toggle('graph-mode', mode === 'graph');
-    const conceptTitle = mode === 'graph' ? 'Topology Map' : 'Infrastructure Tree';
-    const conceptText = mode === 'graph'
-      ? 'A real node graph for navigating hosting and infrastructure relationships.'
-      : 'Follow every resource from its root device down to guests and applications.';
     if (mode === 'graph') {
-      container.innerHTML = `<div class="tree-shell"><div class="proto-view proto-view-native-graph"><header class="proto-concept-head"><div><h2>${conceptTitle}</h2><p>${conceptText}</p></div></header>${toolbarHtml(mode)}<main class="proto-native-graph"></main></div></div>`;
+      container.innerHTML = `<div class="tree-shell"><div class="proto-view proto-view-native-graph"><main class="proto-native-graph"><button class="proto-mini-btn proto-graph-reset" type="button" data-proto-clear title="Reset map" aria-label="Reset map"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></main></div></div>`;
       const root = container.querySelector('.proto-view');
       root.querySelector('.proto-native-graph').appendChild(buildGraphView());
-      bindPrototype(root, model);
+      bindGraphControls(root);
       return;
     }
-    container.innerHTML = `<div class="tree-shell"><div class="proto-view"><header class="proto-concept-head"><div><h2>${conceptTitle}</h2><p>${conceptText}</p></div></header>${toolbarHtml(mode)}${statsHtml()}<div class="proto-workspace"><main class="proto-main${mode === 'graph' ? ' proto-graph-main' : ''}"></main><aside class="proto-inspector">${inspectorHtml(model)}</aside></div></div></div>`;
+    const model = treeModel();
+    container.innerHTML = `<div class="tree-shell"><div class="proto-view lt-view">${treeToolbarHtml()}<div class="lt-body"></div></div></div>`;
     const root = container.querySelector('.proto-view');
     renderTree(root, model);
-    bindPrototype(root, model);
+    bindTree(root, model);
   }
 
   function renderPrototypeView() {

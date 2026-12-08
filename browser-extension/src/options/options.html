@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Labby - Companion Settings</title>
+  <link rel="stylesheet" href="../ui/labby.css" />
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <main class="op-wrap">
+    <header class="op-head">
+      <img src="../../icons/icon128.png" alt="" width="64" height="64" />
+      <div>
+        <h1>Labby Companion</h1>
+        <p>Connect the extension to your Labby instance.</p>
+      </div>
+    </header>
+
+    <section class="lb-card op-card">
+      <h2>Connection</h2>
+      <label>Labby URL
+        <input class="lb-input" id="base-url" type="url" placeholder="http://192.168.1.10:8080" autocomplete="off" />
+      </label>
+      <label>Agent API key
+        <input class="lb-input" id="token" type="password" placeholder="labby_…" autocomplete="off" />
+      </label>
+      <p class="op-hint">Create the key in Labby under <b>Config › Agent API</b>. Needed scope: <code>inventory:read</code>. Optional: <code>ping:run</code> for the ping button. The key stays in this browser profile only.</p>
+      <div class="op-actions">
+        <span class="op-result" id="result" role="status"></span>
+        <button class="lb-btn is-yellow" id="save" type="button">Save &amp; test</button>
+      </div>
+    </section>
+
+    <section class="lb-card op-card">
+      <h2>Modules</h2>
+      <div id="modules"></div>
+    </section>
+
+    <section class="lb-card op-card">
+      <h2>Theme</h2>
+      <p class="op-hint" id="theme-info"></p>
+    </section>
+
+    <section class="lb-card op-card">
+      <h2>Version</h2>
+      <p class="op-hint">Installed: <b id="version"></b>. To update, unpack the new ZIP over the extension folder, then click <b>Reload extension</b>.</p>
+      <div class="op-actions">
+        <button class="lb-btn is-yellow" id="reload" type="button">Reload extension</button>
+      </div>
+    </section>
+
+    <section class="lb-card op-card">
+      <h2>Shortcuts</h2>
+      <ul class="op-list">
+        <li><b>Alt+Shift+L</b> opens the popup.</li>
+        <li>Type <b>labby</b> + space in the address bar to search.</li>
+        <li>Select an IP on any page, right-click › <b>Look up in Labby</b>.</li>
+      </ul>
+    </section>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

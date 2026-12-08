@@ -26,11 +26,43 @@ if (!fs.existsSync(DATA_DIR)) {
 
 app.use(express.json({ limit: '10mb' }));
 
+// ── CORS ────────────────────────────────────────────────────────────────────
+// The web app is served by the same nginx as the API, so it needs no CORS at
+// all. Cross-origin access is allowed only for:
+//  - browser extensions (chrome-extension://, moz-extension://, ...) on the
+//    key-protected /api/agent/* routes, e.g. the Labby Companion extension;
+//  - origins listed in CORS_ORIGINS (comma-separated, e.g.
+//    "https://labby.example.com,http://192.168.1.5:8080"), on every route.
+// Any other website gets no CORS headers, so the browser blocks it from
+// reading Labby's data, and its cross-site write requests are refused.
+const EXTENSION_ORIGIN_RE = /^(chrome-extension|moz-extension|safari-web-extension):\/\/[a-zA-Z0-9-]+$/;
+const EXTRA_CORS_ORIGINS = new Set(String(process.env.CORS_ORIGINS || '')
+  .split(',').map((value) => value.trim().replace(/\/+$/, '')).filter(Boolean));
+// Local development: the app on :8080 talks to the API on :3001.
+if (process.env.NODE_ENV !== 'production') EXTRA_CORS_ORIGINS.add('http://localhost:8080');
+
+function isCorsOriginAllowed(origin, reqPath) {
+  if (!origin) return false;
+  if (EXTRA_CORS_ORIGINS.has(origin)) return true;
+  return reqPath.startsWith('/api/agent/') && EXTENSION_ORIGIN_RE.test(origin);
+}
+
 app.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  const origin = req.get('Origin') || '';
+  const allowed = isCorsOriginAllowed(origin, req.path);
+  if (allowed) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Max-Age', '600');
+  }
+  res.setHeader('Vary', 'Origin');
+  if (req.method === 'OPTIONS') return res.sendStatus(allowed ? 204 : 403);
+  // Refuse blind cross-site writes (HTML forms, text/plain POSTs) that skip the
+  // CORS preflight. Browsers mark those with Sec-Fetch-Site: cross-site.
+  if (!['GET', 'HEAD'].includes(req.method) && req.get('Sec-Fetch-Site') === 'cross-site' && !allowed) {
+    return res.status(403).json({ error: 'Cross-site request refused.' });
+  }
   next();
 });
 
@@ -239,6 +271,8 @@ app.get('/api/agent/inventory', requireAgentScope('inventory:read'), (req, res) 
     racks: data.racks,
     agentStatus: data.agentStatus,
     credentials: canReadCredentials ? 'included' : 'excluded',
+    // The calling key's own scopes, so clients can hide actions it may not use.
+    scopes: Array.isArray(req.agentKey.scopes) ? req.agentKey.scopes : [],
   });
 });
 
@@ -276,16 +310,35 @@ app.post('/api/agent/status', requireAgentScope('status:write'), (req, res) => {
   res.json({ ok: true, status: data.agentStatus[String(itemId)] });
 });
 
-app.post('/api/agent/ping', requireAgentScope('ping:run'), (req, res) => {
-  const { ip } = req.body || {};
-  if (!ip || typeof ip !== 'string') return res.status(400).json({ error: 'IP address required' });
-  const { exec } = require('child_process');
+// ── Ping ────────────────────────────────────────────────────────────────────
+// The target is validated strictly and ping runs without a shell, so shell
+// metacharacters or option-like values never reach a command line.
+const HOSTNAME_RE = /^(?=.{1,253}\.?$)[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9])?)*\.?$/;
+
+function normalizePingTarget(value) {
+  if (typeof value !== 'string') return '';
+  const host = value.trim().replace(/^\[|\]$/g, '');
+  if (!host || host.length > 253 || host.startsWith('-')) return '';
+  if (require('net').isIP(host)) return host;
+  return HOSTNAME_RE.test(host) ? host : '';
+}
+
+function pingHost(host, callback) {
   const isWindows = process.platform === 'win32';
-  const pingCmd = isWindows ? `ping -n 1 -w 1000 ${ip}` : `ping -c 1 -W 1000 ${ip}`;
-  exec(pingCmd, { timeout: 5000 }, (error) => {
-    res.json({ status: error ? 'offline' : 'online', ip });
-  });
-});
+  // BusyBox and iputils both take -W in seconds; Windows takes -w in ms.
+  const args = isWindows ? ['-n', '1', '-w', '1000', host] : ['-c', '1', '-W', '1', host];
+  execFile('ping', args, { timeout: 5000, windowsHide: true }, (error) => callback(error ? 'offline' : 'online'));
+}
+
+function handlePing(req, res) {
+  const raw = req.body?.ip;
+  if (!raw || typeof raw !== 'string') return res.status(400).json({ error: 'IP address required', status: 'offline' });
+  const host = normalizePingTarget(raw);
+  if (!host) return res.status(400).json({ error: 'Invalid IP address or hostname.', status: 'offline' });
+  pingHost(host, (status) => res.json({ status, ip: host }));
+}
+
+app.post('/api/agent/ping', requireAgentScope('ping:run'), handlePing);
 
 
 
@@ -986,14 +1039,15 @@ function cleanupSessionFiles(session) {
 
 function safeSshHost(value) {
   const host = String(value || '').trim();
-  if (!/^[a-zA-Z0-9_.:-]+$/.test(host)) return '';
+  // No leading "-": ssh and ssh-keygen would read it as an option.
+  if (!/^[a-zA-Z0-9_.:-]+$/.test(host) || host.startsWith('-')) return '';
   return host;
 }
 
 function safeSshUser(value) {
   const user = String(value || '').trim();
   if (!user) return '';
-  if (!/^[a-zA-Z0-9_.-]+$/.test(user)) return '';
+  if (!/^[a-zA-Z0-9_.-]+$/.test(user) || user.startsWith('-')) return '';
   return user;
 }
 
@@ -1301,25 +1355,7 @@ app.get('/api/health', (req, res) => {
 });
 
 // Ping endpoint - checks if an IP is reachable
-app.post('/api/ping', (req, res) => {
-  const { ip } = req.body;
-  if (!ip || typeof ip !== 'string') {
-    return res.status(400).json({ error: 'IP address required' });
-  }
-
-  const { exec } = require('child_process');
-  const isWindows = process.platform === 'win32';
-  const pingCmd = isWindows
-    ? `ping -n 1 -w 1000 ${ip}`
-    : `ping -c 1 -W 1000 ${ip}`;
-
-  exec(pingCmd, { timeout: 5000 }, (error) => {
-    if (error) {
-      return res.json({ status: 'offline', ip });
-    }
-    res.json({ status: 'online', ip });
-  });
-});
+app.post('/api/ping', handlePing);
 
 // URL check endpoint - checks if a URL is reachable with HTTP
 app.post('/api/check-url', (req, res) => {

@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Labby Theme Sheet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root { --ink:#202126; --soft:#575a64; --rule:#d9d4c7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f1ea; color: var(--ink); font: 15px/1.5 Inter, system-ui, sans-serif; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font: 700 2rem/1.2 'Space Mono', monospace; margin: 0 0 .4rem; }
+  .lead { color: var(--soft); margin: 0 0 1.4rem; max-width: 70ch; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 2.2rem; }
+  nav.toc a { padding: .3rem .7rem; border: 2px solid var(--ink); border-radius: 999px; color: var(--ink); text-decoration: none; font: 700 .8rem 'Space Mono', monospace; }
+  nav.toc a:hover { background: #f4d371; }
+  .theme { padding: 28px 0; border-top: 2px solid var(--rule); }
+  .theme-head { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .theme-head h2 { margin: 0; font: 700 1.4rem 'Space Mono', monospace; }
+  .tag { padding: .1rem .55rem; border-radius: 999px; background: var(--ink); color: #fff; font: 700 .72rem 'Space Mono', monospace; }
+  .theme-head code { color: var(--soft); font-size: .8rem; }
+  .theme-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  @media (max-width: 900px) { .theme-grid { grid-template-columns: 1fr; } }
+  h4 { margin: 0 0 .6rem; font: 700 .78rem 'Space Mono', monospace; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .5rem .9rem; margin-bottom: 1.3rem; }
+  .sw { display: flex; gap: .6rem; align-items: center; }
+  .sw .chip { flex: 0 0 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(0,0,0,.25); }
+  .sw div { display: grid; line-height: 1.25; min-width: 0; }
+  .sw code { font-size: .72rem; color: var(--soft); }
+  .sw b { font: 700 .8rem 'Space Mono', monospace; }
+  .sw small { color: var(--soft); font-size: .72rem; }
+  table.checks { border-collapse: collapse; width: 100%; font-size: .85rem; }
+  table.checks td { padding: .35rem .4rem; border-bottom: 1px solid var(--rule); }
+  table.checks td.num { font: 700 .8rem 'Space Mono', monospace; white-space: nowrap; }
+  .badge { padding: .05rem .45rem; border-radius: 6px; font: 700 .72rem 'Space Mono', monospace; }
+  .badge.ok { background: #cdeed7; color: #165c2e; }
+  .badge.bad { background: #f8d4d4; color: #8a1f1f; }
+  .badge.warn { background: #f6e7bf; color: #6b4e0c; }
+  .hint { color: var(--soft); font-size: .72rem; }
+
+  /* Live preview: every colour below comes from the theme's own variables. */
+  .preview { border-radius: 18px; padding: 16px; background: var(--bg); color: var(--text); border: 1px solid rgba(0,0,0,.15); }
+  .p-app { display: grid; gap: 12px; }
+  .p-panel { background: var(--panel); border: 2px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 10px; }
+  .p-panel h3 { margin: 0; font: 700 1.05rem 'Space Mono', monospace; }
+  .p-text { margin: 0; font: 700 .85rem 'Space Mono', monospace; }
+  .p-muted { color: var(--muted); font-weight: 400; font-size: .75rem; margin-left: .4rem; }
+  .p-input { width: 100%; padding: .5rem .7rem; border: 2px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font: .8rem 'Space Mono', monospace; }
+  .p-input::placeholder { color: color-mix(in srgb, var(--muted) 78%, transparent); }
+  .p-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+  /* Button system (same in every theme): primary = accent + dark text, secondary = neutral surface, danger = outline. */
+  .p-btn { padding: .45rem .8rem; border: 2px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font: 700 .75rem 'Space Mono', monospace; }
+  [data-dark] .p-btn { background: color-mix(in srgb, var(--line) 22%, var(--panel)); }
+  .p-btn.p-primary { background: var(--yellow); color: #1d1d1f; }
+  [data-dark] .p-btn.p-primary { border-color: color-mix(in srgb, var(--yellow) 60%, var(--line)); }
+  .p-nav .p-btn { border-radius: 14px; }
+  .p-switch { display: inline-flex; gap: 3px; margin-left: auto; padding: 3px; border: 2px solid var(--line); border-radius: 12px; background: var(--panel); font: 700 .68rem 'Space Mono', monospace; }
+  .p-switch b, .p-switch i { font-style: normal; padding: .2rem .55rem; border-radius: 8px; border: 2px solid var(--line); }
+  .p-switch b { background: var(--yellow); color: #1d1d1f; }
+  .p-switch i { background: var(--panel); color: var(--text); }
+  [data-dark] .p-switch i { background: color-mix(in srgb, var(--line) 22%, var(--panel)); }
+  [data-dark] .p-lines path { stroke: color-mix(in srgb, var(--line) 55%, var(--text)); }
+  .p-btn.p-danger { background: transparent; color: var(--danger); border-color: var(--danger); }
+  .p-type { padding: .2rem .55rem; border: 2px solid var(--line); border-radius: 999px; color: var(--text); font: 700 .7rem 'Space Mono', monospace; }
+  .p-status { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .55rem; border: 2px solid var(--line); border-radius: 8px; font: 700 .7rem 'Space Mono', monospace; }
+  .p-status i { width: 9px; height: 9px; border-radius: 50%; }
+  .p-stats { padding: .25rem .6rem; border-radius: 8px; background: color-mix(in srgb, var(--line) 28%, var(--panel)); color: var(--text); font: 700 .7rem 'Space Mono', monospace; }
+  .p-map { position: relative; height: 170px; border: 2px solid var(--line); border-radius: 14px; background-color: var(--panel);
+    background-image: radial-gradient(circle at center, color-mix(in srgb, var(--line) 22%, transparent) 1.2px, transparent 1.3px); background-size: 22px 22px; overflow: hidden; }
+  .p-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .p-lines path { fill: none; stroke: color-mix(in srgb, var(--line) 62%, var(--panel)); stroke-width: 2.2; vector-effect: non-scaling-stroke; }
+  .p-node { position: absolute; transform: translateX(-50%); width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; color: var(--text); font-size: .8rem; z-index: 1; }
+  .p-label { position: absolute; transform: translateX(-50%); padding: .1rem .45rem; border: 2px solid color-mix(in srgb, var(--line) 74%, transparent); border-radius: 7px; background: var(--phone); color: var(--text); font: 800 .62rem 'Space Mono', monospace; z-index: 1; white-space: nowrap; }
+
+  /* Print / PDF: A4 landscape, one theme per page, no white borders. */
+  @page { size: 297mm 210mm; margin: 0; }
+  @media print {
+    html, body { background: #f4f1ea; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .page { max-width: none; margin: 0; padding: 0; }
+    .page > h1, .page > .lead, nav.toc { display: none; }
+    .theme { width: 297mm; height: 210mm; padding: 7mm 12mm; border: 0; overflow: hidden; break-after: page; page-break-after: always; background: #f4f1ea; }
+    .theme:last-of-type { break-after: auto; page-break-after: auto; }
+    .theme-head { margin-bottom: .6rem; }
+    .theme-grid { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 16px; }
+    .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem .8rem; margin-bottom: .7rem; }
+    .sw .chip { flex-basis: 22px; height: 22px; border-radius: 6px; }
+    .sw code, .sw small { font-size: .62rem; }
+    .sw b { font-size: .7rem; }
+    h4 { margin-bottom: .35rem; }
+    table.checks { font-size: .72rem; }
+    table.checks td { padding: .18rem .35rem; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <h1>Labby Theme Sheet</h1>
+  <p class="lead">One sheet per built-in theme: a live preview of the main UI parts, every colour variable with its role, and contrast checks. Generated from <code>app/styles.css</code> with <code>node docs/build-theme-sheet.mjs</code>.</p>
+  <nav class="toc"><a href="#light">Light</a><a href="#ocean">Ocean</a><a href="#forest">Forest</a><a href="#rose">Rose</a><a href="#solar">Solar</a><a href="#dark">Dark</a><a href="#midnight">Crimson</a><a href="#carbon">Carbon</a><a href="#nord">Nord</a><a href="#grape">Matrix</a></nav>
+  
+  <section class="theme" id="light">
+    <header class="theme-head"><h2>Light</h2><span class="tag">Light</span><code>data-theme="light"</code></header>
+    <div class="theme-grid">
+      <div class="preview" style="--bg:#ece9df;--bg-bottom:#d6ccc2;--wave:#ece9df;--phone:#f5f1e7;--panel:#ffffff;--text:#202126;--muted:#575a64;--line:#2e2f36;--yellow:#f4d371;--mint:#b8efca;--blue:#b8d9ff;--danger:#d84b4b;--type-hardware:#b8d9ff;--type-vm:#d6f0ff;--type-lxc:#d0f7ef;--type-app:#fce7d9;--type-network:#b8efca;--shadow:0 14px 28px rgba(22, 25, 36, 0.14);--scroll-track:#f5ebe0;--scroll-thumb:#d6ccc2;--scroll-thumb-hover:#c6ac8f;--app-pad:clamp(10px, 1.1vw, 20px);--space-1:0.3rem;--space-2:0.5rem;--space-3:0.75rem;--space-4:1rem">
+        <div class="p-app">
+          <div class="p-panel">
+            <h3>Topology</h3>
+            <p class="p-text">Proxmox Node 1 <span class="p-muted">Hypervisor</span></p>
+            <input class="p-input" placeholder="Search name, IP, type or subnet..." />
+            <div class="p-row p-nav">
+              <button class="p-btn p-secondary">🌐 IP View</button>
+              <button class="p-btn p-primary">Topology</button>
+              <button class="p-btn p-secondary">🗄️ Rack View</button>
+              <span class="p-switch"><b>Graph</b><i>Tree</i></span>
+            </div>
+            <div class="p-row">
+              <button class="p-btn p-primary">Save changes</button>
+              <button class="p-btn">Cancel</button>
+              <button class="p-btn p-danger">Delete</button>
+            </div>
+            <div class="p-row">
+              <span class="p-type" style="background:var(--type-hardware)">Hardware</span>
+              <span class="p-type" style="background:var(--type-vm)">VM</span>
+              <span class="p-type" style="background:var(--type-lxc)">LXC</span>
+              <span class="p-type" style="background:var(--type-app)">App</span>
+              <span class="p-type" style="background:var(--type-network)">Network</span>
+            </div>
+            <div class="p-row">
+              <span class="p-status"><i style="background:#3fbf6f"></i>Online</span>
+              <span class="p-status"><i style="background:#e0707e"></i>Offline</span>
+              <span class="p-stats">43 visible / 43 total</span>
+            </div>
+          </div>
+          <div class="p-map">
+            <div class="p-node" style="left:50%;top:18px;background:var(--type-hardware)">◆</div>
+            <div class="p-label" style="left:50%;top:58px">Core Switch</div>
+            <svg class="p-lines" viewBox="0 0 300 150" preserveAspectRatio="none"><path d="M150 40 V75 Q150 82 143 82 H82 Q75 82 75 89 V112 M150 75 V112 M150 82 H218 Q225 82 225 89 V112"/></svg>
+            <div class="p-node" style="left:25%;top:112px;background:var(--type-vm)">▣</div>
+            <div class="p-node" style="left:50%;top:112px;background:var(--type-lxc)">▤</div>
+            <div class="p-node" style="left:75%;top:112px;background:var(--type-app)">●</div>
+          </div>
+        </div>
+      </div>
+      <div class="info">
+        <h4>Colours</h4>
+        <div class="swatches">
+      <div class="sw"><span class="chip" style="background:#ece9df"></span><div><code>--bg</code><b>#ece9df</b><small>Page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d6ccc2"></span><div><code>--bg-bottom</code><b>#d6ccc2</b><small>Lower page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#f5f1e7"></span><div><code>--phone</code><b>#f5f1e7</b><small>App surface (dialogs, bars)</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ffffff"></span><div><code>--panel</code><b>#ffffff</b><small>Panels, cards, inputs</small></div></div>
+      <div class="sw"><span class="chip" style="background:#202126"></span><div><code>--text</code><b>#202126</b><small>Main text</small></div></div>
+      <div class="sw"><span class="chip" style="background:#575a64"></span><div><code>--muted</code><b>#575a64</b><small>Secondary text, labels, placeholders</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2e2f36"></span><div><code>--line</code><b>#2e2f36</b><small>Borders, outlines, dots</small></div></div>
+      <div class="sw"><span class="chip" style="background:#f4d371"></span><div><code>--yellow</code><b>#f4d371</b><small>Accent: primary buttons, active states, focus</small></div></div>
+      <div class="sw"><span class="chip" style="background:#b8efca"></span><div><code>--mint</code><b>#b8efca</b><small>Soft success tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#b8d9ff"></span><div><code>--blue</code><b>#b8d9ff</b><small>Soft info tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d84b4b"></span><div><code>--danger</code><b>#d84b4b</b><small>Delete, errors, Clear All</small></div></div>
+      <div class="sw"><span class="chip" style="background:#b8d9ff"></span><div><code>--type-hardware</code><b>#b8d9ff</b><small>Type colour: Hardware</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d6f0ff"></span><div><code>--type-vm</code><b>#d6f0ff</b><small>Type colour: VM</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d0f7ef"></span><div><code>--type-lxc</code><b>#d0f7ef</b><small>Type colour: LXC</small></div></div>
+      <div class="sw"><span class="chip" style="background:#fce7d9"></span><div><code>--type-app</code><b>#fce7d9</b><small>Type colour: App</small></div></div>
+      <div class="sw"><span class="chip" style="background:#b8efca"></span><div><code>--type-network</code><b>#b8efca</b><small>Type colour: Network</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d6ccc2"></span><div><code>--scroll-thumb</code><b>#d6ccc2</b><small>Scrollbar</small></div></div></div>
+        <h4>Contrast (WCAG)</h4>
+        <table class="checks"><tbody><tr><td>Text on panel</td><td class="num">16.1 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Muted text on panel</td><td class="num">6.9 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on surface</td><td class="num">14.2 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Button text on accent</td><td class="num">11.5 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on secondary button</td><td class="num">16.1 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Borders against panel</td><td class="num">13.3 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 3</span></td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="theme" id="ocean">
+    <header class="theme-head"><h2>Ocean</h2><span class="tag">Light</span><code>data-theme="ocean"</code></header>
+    <div class="theme-grid">
+      <div class="preview" style="--bg:#e3eef4;--bg-bottom:#c4dae6;--wave:#e3eef4;--phone:#eef6fa;--panel:#ffffff;--text:#15303d;--muted:#4c6675;--line:#1d4456;--yellow:#ffd36b;--mint:#b4ecd9;--blue:#bfe2f5;--danger:#e0574f;--type-hardware:#bfe2f5;--type-vm:#d2eefb;--type-lxc:#c9f0ea;--type-app:#ffe2cf;--type-network:#b4ecd9;--shadow:0 14px 28px rgba(15, 50, 70, 0.18);--scroll-track:#d8e9f0;--scroll-thumb:#aacbdc;--scroll-thumb-hover:#87b3c9;--app-pad:clamp(10px, 1.1vw, 20px);--space-1:0.3rem;--space-2:0.5rem;--space-3:0.75rem;--space-4:1rem">
+        <div class="p-app">
+          <div class="p-panel">
+            <h3>Topology</h3>
+            <p class="p-text">Proxmox Node 1 <span class="p-muted">Hypervisor</span></p>
+            <input class="p-input" placeholder="Search name, IP, type or subnet..." />
+            <div class="p-row p-nav">
+              <button class="p-btn p-secondary">🌐 IP View</button>
+              <button class="p-btn p-primary">Topology</button>
+              <button class="p-btn p-secondary">🗄️ Rack View</button>
+              <span class="p-switch"><b>Graph</b><i>Tree</i></span>
+            </div>
+            <div class="p-row">
+              <button class="p-btn p-primary">Save changes</button>
+              <button class="p-btn">Cancel</button>
+              <button class="p-btn p-danger">Delete</button>
+            </div>
+            <div class="p-row">
+              <span class="p-type" style="background:var(--type-hardware)">Hardware</span>
+              <span class="p-type" style="background:var(--type-vm)">VM</span>
+              <span class="p-type" style="background:var(--type-lxc)">LXC</span>
+              <span class="p-type" style="background:var(--type-app)">App</span>
+              <span class="p-type" style="background:var(--type-network)">Network</span>
+            </div>
+            <div class="p-row">
+              <span class="p-status"><i style="background:#3fbf6f"></i>Online</span>
+              <span class="p-status"><i style="background:#e0707e"></i>Offline</span>
+              <span class="p-stats">43 visible / 43 total</span>
+            </div>
+          </div>
+          <div class="p-map">
+            <div class="p-node" style="left:50%;top:18px;background:var(--type-hardware)">◆</div>
+            <div class="p-label" style="left:50%;top:58px">Core Switch</div>
+            <svg class="p-lines" viewBox="0 0 300 150" preserveAspectRatio="none"><path d="M150 40 V75 Q150 82 143 82 H82 Q75 82 75 89 V112 M150 75 V112 M150 82 H218 Q225 82 225 89 V112"/></svg>
+            <div class="p-node" style="left:25%;top:112px;background:var(--type-vm)">▣</div>
+            <div class="p-node" style="left:50%;top:112px;background:var(--type-lxc)">▤</div>
+            <div class="p-node" style="left:75%;top:112px;background:var(--type-app)">●</div>
+          </div>
+        </div>
+      </div>
+      <div class="info">
+        <h4>Colours</h4>
+        <div class="swatches">
+      <div class="sw"><span class="chip" style="background:#e3eef4"></span><div><code>--bg</code><b>#e3eef4</b><small>Page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#c4dae6"></span><div><code>--bg-bottom</code><b>#c4dae6</b><small>Lower page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#eef6fa"></span><div><code>--phone</code><b>#eef6fa</b><small>App surface (dialogs, bars)</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ffffff"></span><div><code>--panel</code><b>#ffffff</b><small>Panels, cards, inputs</small></div></div>
+      <div class="sw"><span class="chip" style="background:#15303d"></span><div><code>--text</code><b>#15303d</b><small>Main text</small></div></div>
+      <div class="sw"><span class="chip" style="background:#4c6675"></span><div><code>--muted</code><b>#4c6675</b><small>Secondary text, labels, placeholders</small></div></div>
+      <div class="sw"><span class="chip" style="background:#1d4456"></span><div><code>--line</code><b>#1d4456</b><small>Borders, outlines, dots</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ffd36b"></span><div><code>--yellow</code><b>#ffd36b</b><small>Accent: primary buttons, active states, focus</small></div></div>
+      <div class="sw"><span class="chip" style="background:#b4ecd9"></span><div><code>--mint</code><b>#b4ecd9</b><small>Soft success tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#bfe2f5"></span><div><code>--blue</code><b>#bfe2f5</b><small>Soft info tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e0574f"></span><div><code>--danger</code><b>#e0574f</b><small>Delete, errors, Clear All</small></div></div>
+      <div class="sw"><span class="chip" style="background:#bfe2f5"></span><div><code>--type-hardware</code><b>#bfe2f5</b><small>Type colour: Hardware</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d2eefb"></span><div><code>--type-vm</code><b>#d2eefb</b><small>Type colour: VM</small></div></div>
+      <div class="sw"><span class="chip" style="background:#c9f0ea"></span><div><code>--type-lxc</code><b>#c9f0ea</b><small>Type colour: LXC</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ffe2cf"></span><div><code>--type-app</code><b>#ffe2cf</b><small>Type colour: App</small></div></div>
+      <div class="sw"><span class="chip" style="background:#b4ecd9"></span><div><code>--type-network</code><b>#b4ecd9</b><small>Type colour: Network</small></div></div>
+      <div class="sw"><span class="chip" style="background:#aacbdc"></span><div><code>--scroll-thumb</code><b>#aacbdc</b><small>Scrollbar</small></div></div></div>
+        <h4>Contrast (WCAG)</h4>
+        <table class="checks"><tbody><tr><td>Text on panel</td><td class="num">13.8 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Muted text on panel</td><td class="num">6.1 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on surface</td><td class="num">12.6 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Button text on accent</td><td class="num">11.8 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on secondary button</td><td class="num">13.8 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Borders against panel</td><td class="num">10.4 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 3</span></td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="theme" id="forest">
+    <header class="theme-head"><h2>Forest</h2><span class="tag">Light</span><code>data-theme="forest"</code></header>
+    <div class="theme-grid">
+      <div class="preview" style="--bg:#e8efe2;--bg-bottom:#cad9bf;--wave:#e8efe2;--phone:#f2f7ec;--panel:#ffffff;--text:#1f331f;--muted:#4f6149;--line:#2d4429;--yellow:#f2cf65;--mint:#c2eabf;--blue:#cfe6d4;--danger:#d8553f;--type-hardware:#cfe6d4;--type-vm:#dcefdc;--type-lxc:#c9eedd;--type-app:#f6e3c6;--type-network:#c2eabf;--shadow:0 14px 28px rgba(30, 50, 25, 0.16);--scroll-track:#dde8d4;--scroll-thumb:#b6c9a8;--scroll-thumb-hover:#95ad84;--app-pad:clamp(10px, 1.1vw, 20px);--space-1:0.3rem;--space-2:0.5rem;--space-3:0.75rem;--space-4:1rem">
+        <div class="p-app">
+          <div class="p-panel">
+            <h3>Topology</h3>
+            <p class="p-text">Proxmox Node 1 <span class="p-muted">Hypervisor</span></p>
+            <input class="p-input" placeholder="Search name, IP, type or subnet..." />
+            <div class="p-row p-nav">
+              <button class="p-btn p-secondary">🌐 IP View</button>
+              <button class="p-btn p-primary">Topology</button>
+              <button class="p-btn p-secondary">🗄️ Rack View</button>
+              <span class="p-switch"><b>Graph</b><i>Tree</i></span>
+            </div>
+            <div class="p-row">
+              <button class="p-btn p-primary">Save changes</button>
+              <button class="p-btn">Cancel</button>
+              <button class="p-btn p-danger">Delete</button>
+            </div>
+            <div class="p-row">
+              <span class="p-type" style="background:var(--type-hardware)">Hardware</span>
+              <span class="p-type" style="background:var(--type-vm)">VM</span>
+              <span class="p-type" style="background:var(--type-lxc)">LXC</span>
+              <span class="p-type" style="background:var(--type-app)">App</span>
+              <span class="p-type" style="background:var(--type-network)">Network</span>
+            </div>
+            <div class="p-row">
+              <span class="p-status"><i style="background:#3fbf6f"></i>Online</span>
+              <span class="p-status"><i style="background:#e0707e"></i>Offline</span>
+              <span class="p-stats">43 visible / 43 total</span>
+            </div>
+          </div>
+          <div class="p-map">
+            <div class="p-node" style="left:50%;top:18px;background:var(--type-hardware)">◆</div>
+            <div class="p-label" style="left:50%;top:58px">Core Switch</div>
+            <svg class="p-lines" viewBox="0 0 300 150" preserveAspectRatio="none"><path d="M150 40 V75 Q150 82 143 82 H82 Q75 82 75 89 V112 M150 75 V112 M150 82 H218 Q225 82 225 89 V112"/></svg>
+            <div class="p-node" style="left:25%;top:112px;background:var(--type-vm)">▣</div>
+            <div class="p-node" style="left:50%;top:112px;background:var(--type-lxc)">▤</div>
+            <div class="p-node" style="left:75%;top:112px;background:var(--type-app)">●</div>
+          </div>
+        </div>
+      </div>
+      <div class="info">
+        <h4>Colours</h4>
+        <div class="swatches">
+      <div class="sw"><span class="chip" style="background:#e8efe2"></span><div><code>--bg</code><b>#e8efe2</b><small>Page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#cad9bf"></span><div><code>--bg-bottom</code><b>#cad9bf</b><small>Lower page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#f2f7ec"></span><div><code>--phone</code><b>#f2f7ec</b><small>App surface (dialogs, bars)</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ffffff"></span><div><code>--panel</code><b>#ffffff</b><small>Panels, cards, inputs</small></div></div>
+      <div class="sw"><span class="chip" style="background:#1f331f"></span><div><code>--text</code><b>#1f331f</b><small>Main text</small></div></div>
+      <div class="sw"><span class="chip" style="background:#4f6149"></span><div><code>--muted</code><b>#4f6149</b><small>Secondary text, labels, placeholders</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2d4429"></span><div><code>--line</code><b>#2d4429</b><small>Borders, outlines, dots</small></div></div>
+      <div class="sw"><span class="chip" style="background:#f2cf65"></span><div><code>--yellow</code><b>#f2cf65</b><small>Accent: primary buttons, active states, focus</small></div></div>
+      <div class="sw"><span class="chip" style="background:#c2eabf"></span><div><code>--mint</code><b>#c2eabf</b><small>Soft success tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#cfe6d4"></span><div><code>--blue</code><b>#cfe6d4</b><small>Soft info tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d8553f"></span><div><code>--danger</code><b>#d8553f</b><small>Delete, errors, Clear All</small></div></div>
+      <div class="sw"><span class="chip" style="background:#cfe6d4"></span><div><code>--type-hardware</code><b>#cfe6d4</b><small>Type colour: Hardware</small></div></div>
+      <div class="sw"><span class="chip" style="background:#dcefdc"></span><div><code>--type-vm</code><b>#dcefdc</b><small>Type colour: VM</small></div></div>
+      <div class="sw"><span class="chip" style="background:#c9eedd"></span><div><code>--type-lxc</code><b>#c9eedd</b><small>Type colour: LXC</small></div></div>
+      <div class="sw"><span class="chip" style="background:#f6e3c6"></span><div><code>--type-app</code><b>#f6e3c6</b><small>Type colour: App</small></div></div>
+      <div class="sw"><span class="chip" style="background:#c2eabf"></span><div><code>--type-network</code><b>#c2eabf</b><small>Type colour: Network</small></div></div>
+      <div class="sw"><span class="chip" style="background:#b6c9a8"></span><div><code>--scroll-thumb</code><b>#b6c9a8</b><small>Scrollbar</small></div></div></div>
+        <h4>Contrast (WCAG)</h4>
+        <table class="checks"><tbody><tr><td>Text on panel</td><td class="num">13.5 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Muted text on panel</td><td class="num">6.7 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on surface</td><td class="num">12.4 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Button text on accent</td><td class="num">11.1 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on secondary button</td><td class="num">13.5 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Borders against panel</td><td class="num">10.7 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 3</span></td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="theme" id="rose">
+    <header class="theme-head"><h2>Rose</h2><span class="tag">Light</span><code>data-theme="rose"</code></header>
+    <div class="theme-grid">
+      <div class="preview" style="--bg:#f4e7eb;--bg-bottom:#e3c6d0;--wave:#f4e7eb;--phone:#fbf0f3;--panel:#ffffff;--text:#3a2230;--muted:#6e5360;--line:#4a2535;--yellow:#f6cf7d;--mint:#ecd9e8;--blue:#f6d3de;--danger:#d84b6b;--type-hardware:#f2cdd9;--type-vm:#e6d6f0;--type-lxc:#d6ece4;--type-app:#fbe0cf;--type-network:#d8ecd0;--shadow:0 14px 28px rgba(60, 30, 45, 0.16);--scroll-track:#efdde3;--scroll-thumb:#d6b3c0;--scroll-thumb-hover:#c2909f;--app-pad:clamp(10px, 1.1vw, 20px);--space-1:0.3rem;--space-2:0.5rem;--space-3:0.75rem;--space-4:1rem">
+        <div class="p-app">
+          <div class="p-panel">
+            <h3>Topology</h3>
+            <p class="p-text">Proxmox Node 1 <span class="p-muted">Hypervisor</span></p>
+            <input class="p-input" placeholder="Search name, IP, type or subnet..." />
+            <div class="p-row p-nav">
+              <button class="p-btn p-secondary">🌐 IP View</button>
+              <button class="p-btn p-primary">Topology</button>
+              <button class="p-btn p-secondary">🗄️ Rack View</button>
+              <span class="p-switch"><b>Graph</b><i>Tree</i></span>
+            </div>
+            <div class="p-row">
+              <button class="p-btn p-primary">Save changes</button>
+              <button class="p-btn">Cancel</button>
+              <button class="p-btn p-danger">Delete</button>
+            </div>
+            <div class="p-row">
+              <span class="p-type" style="background:var(--type-hardware)">Hardware</span>
+              <span class="p-type" style="background:var(--type-vm)">VM</span>
+              <span class="p-type" style="background:var(--type-lxc)">LXC</span>
+              <span class="p-type" style="background:var(--type-app)">App</span>
+              <span class="p-type" style="background:var(--type-network)">Network</span>
+            </div>
+            <div class="p-row">
+              <span class="p-status"><i style="background:#3fbf6f"></i>Online</span>
+              <span class="p-status"><i style="background:#e0707e"></i>Offline</span>
+              <span class="p-stats">43 visible / 43 total</span>
+            </div>
+          </div>
+          <div class="p-map">
+            <div class="p-node" style="left:50%;top:18px;background:var(--type-hardware)">◆</div>
+            <div class="p-label" style="left:50%;top:58px">Core Switch</div>
+            <svg class="p-lines" viewBox="0 0 300 150" preserveAspectRatio="none"><path d="M150 40 V75 Q150 82 143 82 H82 Q75 82 75 89 V112 M150 75 V112 M150 82 H218 Q225 82 225 89 V112"/></svg>
+            <div class="p-node" style="left:25%;top:112px;background:var(--type-vm)">▣</div>
+            <div class="p-node" style="left:50%;top:112px;background:var(--type-lxc)">▤</div>
+            <div class="p-node" style="left:75%;top:112px;background:var(--type-app)">●</div>
+          </div>
+        </div>
+      </div>
+      <div class="info">
+        <h4>Colours</h4>
+        <div class="swatches">
+      <div class="sw"><span class="chip" style="background:#f4e7eb"></span><div><code>--bg</code><b>#f4e7eb</b><small>Page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e3c6d0"></span><div><code>--bg-bottom</code><b>#e3c6d0</b><small>Lower page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#fbf0f3"></span><div><code>--phone</code><b>#fbf0f3</b><small>App surface (dialogs, bars)</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ffffff"></span><div><code>--panel</code><b>#ffffff</b><small>Panels, cards, inputs</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3a2230"></span><div><code>--text</code><b>#3a2230</b><small>Main text</small></div></div>
+      <div class="sw"><span class="chip" style="background:#6e5360"></span><div><code>--muted</code><b>#6e5360</b><small>Secondary text, labels, placeholders</small></div></div>
+      <div class="sw"><span class="chip" style="background:#4a2535"></span><div><code>--line</code><b>#4a2535</b><small>Borders, outlines, dots</small></div></div>
+      <div class="sw"><span class="chip" style="background:#f6cf7d"></span><div><code>--yellow</code><b>#f6cf7d</b><small>Accent: primary buttons, active states, focus</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ecd9e8"></span><div><code>--mint</code><b>#ecd9e8</b><small>Soft success tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#f6d3de"></span><div><code>--blue</code><b>#f6d3de</b><small>Soft info tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d84b6b"></span><div><code>--danger</code><b>#d84b6b</b><small>Delete, errors, Clear All</small></div></div>
+      <div class="sw"><span class="chip" style="background:#f2cdd9"></span><div><code>--type-hardware</code><b>#f2cdd9</b><small>Type colour: Hardware</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e6d6f0"></span><div><code>--type-vm</code><b>#e6d6f0</b><small>Type colour: VM</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d6ece4"></span><div><code>--type-lxc</code><b>#d6ece4</b><small>Type colour: LXC</small></div></div>
+      <div class="sw"><span class="chip" style="background:#fbe0cf"></span><div><code>--type-app</code><b>#fbe0cf</b><small>Type colour: App</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d8ecd0"></span><div><code>--type-network</code><b>#d8ecd0</b><small>Type colour: Network</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d6b3c0"></span><div><code>--scroll-thumb</code><b>#d6b3c0</b><small>Scrollbar</small></div></div></div>
+        <h4>Contrast (WCAG)</h4>
+        <table class="checks"><tbody><tr><td>Text on panel</td><td class="num">14.5 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Muted text on panel</td><td class="num">6.8 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on surface</td><td class="num">13.0 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Button text on accent</td><td class="num">11.3 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on secondary button</td><td class="num">14.5 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Borders against panel</td><td class="num">13.1 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 3</span></td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="theme" id="solar">
+    <header class="theme-head"><h2>Solar</h2><span class="tag">Light</span><code>data-theme="solar"</code></header>
+    <div class="theme-grid">
+      <div class="preview" style="--bg:#f3e9d3;--bg-bottom:#e2cda2;--wave:#f3e9d3;--phone:#fbf3e1;--panel:#fffdf7;--text:#34291a;--muted:#6b5a3e;--line:#4a3a20;--yellow:#f3c441;--mint:#efe3b0;--blue:#ffe0b0;--danger:#d8603f;--type-hardware:#ffe2b3;--type-vm:#ffedc4;--type-lxc:#e6edc0;--type-app:#ffd8b0;--type-network:#d8e8b0;--shadow:0 14px 28px rgba(70, 50, 15, 0.18);--scroll-track:#ecdcbb;--scroll-thumb:#d4bc8a;--scroll-thumb-hover:#bd9f64;--app-pad:clamp(10px, 1.1vw, 20px);--space-1:0.3rem;--space-2:0.5rem;--space-3:0.75rem;--space-4:1rem">
+        <div class="p-app">
+          <div class="p-panel">
+            <h3>Topology</h3>
+            <p class="p-text">Proxmox Node 1 <span class="p-muted">Hypervisor</span></p>
+            <input class="p-input" placeholder="Search name, IP, type or subnet..." />
+            <div class="p-row p-nav">
+              <button class="p-btn p-secondary">🌐 IP View</button>
+              <button class="p-btn p-primary">Topology</button>
+              <button class="p-btn p-secondary">🗄️ Rack View</button>
+              <span class="p-switch"><b>Graph</b><i>Tree</i></span>
+            </div>
+            <div class="p-row">
+              <button class="p-btn p-primary">Save changes</button>
+              <button class="p-btn">Cancel</button>
+              <button class="p-btn p-danger">Delete</button>
+            </div>
+            <div class="p-row">
+              <span class="p-type" style="background:var(--type-hardware)">Hardware</span>
+              <span class="p-type" style="background:var(--type-vm)">VM</span>
+              <span class="p-type" style="background:var(--type-lxc)">LXC</span>
+              <span class="p-type" style="background:var(--type-app)">App</span>
+              <span class="p-type" style="background:var(--type-network)">Network</span>
+            </div>
+            <div class="p-row">
+              <span class="p-status"><i style="background:#3fbf6f"></i>Online</span>
+              <span class="p-status"><i style="background:#e0707e"></i>Offline</span>
+              <span class="p-stats">43 visible / 43 total</span>
+            </div>
+          </div>
+          <div class="p-map">
+            <div class="p-node" style="left:50%;top:18px;background:var(--type-hardware)">◆</div>
+            <div class="p-label" style="left:50%;top:58px">Core Switch</div>
+            <svg class="p-lines" viewBox="0 0 300 150" preserveAspectRatio="none"><path d="M150 40 V75 Q150 82 143 82 H82 Q75 82 75 89 V112 M150 75 V112 M150 82 H218 Q225 82 225 89 V112"/></svg>
+            <div class="p-node" style="left:25%;top:112px;background:var(--type-vm)">▣</div>
+            <div class="p-node" style="left:50%;top:112px;background:var(--type-lxc)">▤</div>
+            <div class="p-node" style="left:75%;top:112px;background:var(--type-app)">●</div>
+          </div>
+        </div>
+      </div>
+      <div class="info">
+        <h4>Colours</h4>
+        <div class="swatches">
+      <div class="sw"><span class="chip" style="background:#f3e9d3"></span><div><code>--bg</code><b>#f3e9d3</b><small>Page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e2cda2"></span><div><code>--bg-bottom</code><b>#e2cda2</b><small>Lower page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#fbf3e1"></span><div><code>--phone</code><b>#fbf3e1</b><small>App surface (dialogs, bars)</small></div></div>
+      <div class="sw"><span class="chip" style="background:#fffdf7"></span><div><code>--panel</code><b>#fffdf7</b><small>Panels, cards, inputs</small></div></div>
+      <div class="sw"><span class="chip" style="background:#34291a"></span><div><code>--text</code><b>#34291a</b><small>Main text</small></div></div>
+      <div class="sw"><span class="chip" style="background:#6b5a3e"></span><div><code>--muted</code><b>#6b5a3e</b><small>Secondary text, labels, placeholders</small></div></div>
+      <div class="sw"><span class="chip" style="background:#4a3a20"></span><div><code>--line</code><b>#4a3a20</b><small>Borders, outlines, dots</small></div></div>
+      <div class="sw"><span class="chip" style="background:#f3c441"></span><div><code>--yellow</code><b>#f3c441</b><small>Accent: primary buttons, active states, focus</small></div></div>
+      <div class="sw"><span class="chip" style="background:#efe3b0"></span><div><code>--mint</code><b>#efe3b0</b><small>Soft success tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ffe0b0"></span><div><code>--blue</code><b>#ffe0b0</b><small>Soft info tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d8603f"></span><div><code>--danger</code><b>#d8603f</b><small>Delete, errors, Clear All</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ffe2b3"></span><div><code>--type-hardware</code><b>#ffe2b3</b><small>Type colour: Hardware</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ffedc4"></span><div><code>--type-vm</code><b>#ffedc4</b><small>Type colour: VM</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e6edc0"></span><div><code>--type-lxc</code><b>#e6edc0</b><small>Type colour: LXC</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ffd8b0"></span><div><code>--type-app</code><b>#ffd8b0</b><small>Type colour: App</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d8e8b0"></span><div><code>--type-network</code><b>#d8e8b0</b><small>Type colour: Network</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d4bc8a"></span><div><code>--scroll-thumb</code><b>#d4bc8a</b><small>Scrollbar</small></div></div></div>
+        <h4>Contrast (WCAG)</h4>
+        <table class="checks"><tbody><tr><td>Text on panel</td><td class="num">14.0 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Muted text on panel</td><td class="num">6.5 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on surface</td><td class="num">12.9 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Button text on accent</td><td class="num">10.2 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on secondary button</td><td class="num">14.0 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Borders against panel</td><td class="num">10.8 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 3</span></td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="theme" id="dark">
+    <header class="theme-head"><h2>Dark</h2><span class="tag">Dark</span><code>data-theme="dark"</code></header>
+    <div class="theme-grid">
+      <div class="preview" data-dark style="--bg:#1e1828;--bg-bottom:#15101e;--wave:#1e1828;--phone:#231d30;--panel:#2e2640;--text:#ede6f5;--muted:#9e8fb5;--line:#5c4d7a;--yellow:#e8b4d8;--mint:#2f4f4c;--blue:#41365e;--danger:#e8909c;--type-hardware:#352c4a;--type-vm:#2c2844;--type-lxc:#2f6d72;--type-app:#5a4b7d;--type-network:#356f71;--shadow:0 16px 34px rgba(10, 6, 18, 0.65);--scroll-track:#1c1626;--scroll-thumb:#5c4d7a;--scroll-thumb-hover:#7d6aa0;--app-pad:clamp(10px, 1.1vw, 20px);--space-1:0.3rem;--space-2:0.5rem;--space-3:0.75rem;--space-4:1rem">
+        <div class="p-app">
+          <div class="p-panel">
+            <h3>Topology</h3>
+            <p class="p-text">Proxmox Node 1 <span class="p-muted">Hypervisor</span></p>
+            <input class="p-input" placeholder="Search name, IP, type or subnet..." />
+            <div class="p-row p-nav">
+              <button class="p-btn p-secondary">🌐 IP View</button>
+              <button class="p-btn p-primary">Topology</button>
+              <button class="p-btn p-secondary">🗄️ Rack View</button>
+              <span class="p-switch"><b>Graph</b><i>Tree</i></span>
+            </div>
+            <div class="p-row">
+              <button class="p-btn p-primary">Save changes</button>
+              <button class="p-btn">Cancel</button>
+              <button class="p-btn p-danger">Delete</button>
+            </div>
+            <div class="p-row">
+              <span class="p-type" style="background:var(--type-hardware)">Hardware</span>
+              <span class="p-type" style="background:var(--type-vm)">VM</span>
+              <span class="p-type" style="background:var(--type-lxc)">LXC</span>
+              <span class="p-type" style="background:var(--type-app)">App</span>
+              <span class="p-type" style="background:var(--type-network)">Network</span>
+            </div>
+            <div class="p-row">
+              <span class="p-status"><i style="background:#3fbf6f"></i>Online</span>
+              <span class="p-status"><i style="background:#e0707e"></i>Offline</span>
+              <span class="p-stats">43 visible / 43 total</span>
+            </div>
+          </div>
+          <div class="p-map">
+            <div class="p-node" style="left:50%;top:18px;background:var(--type-hardware)">◆</div>
+            <div class="p-label" style="left:50%;top:58px">Core Switch</div>
+            <svg class="p-lines" viewBox="0 0 300 150" preserveAspectRatio="none"><path d="M150 40 V75 Q150 82 143 82 H82 Q75 82 75 89 V112 M150 75 V112 M150 82 H218 Q225 82 225 89 V112"/></svg>
+            <div class="p-node" style="left:25%;top:112px;background:var(--type-vm)">▣</div>
+            <div class="p-node" style="left:50%;top:112px;background:var(--type-lxc)">▤</div>
+            <div class="p-node" style="left:75%;top:112px;background:var(--type-app)">●</div>
+          </div>
+        </div>
+      </div>
+      <div class="info">
+        <h4>Colours</h4>
+        <div class="swatches">
+      <div class="sw"><span class="chip" style="background:#1e1828"></span><div><code>--bg</code><b>#1e1828</b><small>Page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#15101e"></span><div><code>--bg-bottom</code><b>#15101e</b><small>Lower page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#231d30"></span><div><code>--phone</code><b>#231d30</b><small>App surface (dialogs, bars)</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2e2640"></span><div><code>--panel</code><b>#2e2640</b><small>Panels, cards, inputs</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ede6f5"></span><div><code>--text</code><b>#ede6f5</b><small>Main text</small></div></div>
+      <div class="sw"><span class="chip" style="background:#9e8fb5"></span><div><code>--muted</code><b>#9e8fb5</b><small>Secondary text, labels, placeholders</small></div></div>
+      <div class="sw"><span class="chip" style="background:#5c4d7a"></span><div><code>--line</code><b>#5c4d7a</b><small>Borders, outlines, dots</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e8b4d8"></span><div><code>--yellow</code><b>#e8b4d8</b><small>Accent: primary buttons, active states, focus</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2f4f4c"></span><div><code>--mint</code><b>#2f4f4c</b><small>Soft success tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#41365e"></span><div><code>--blue</code><b>#41365e</b><small>Soft info tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e8909c"></span><div><code>--danger</code><b>#e8909c</b><small>Delete, errors, Clear All</small></div></div>
+      <div class="sw"><span class="chip" style="background:#352c4a"></span><div><code>--type-hardware</code><b>#352c4a</b><small>Type colour: Hardware</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2c2844"></span><div><code>--type-vm</code><b>#2c2844</b><small>Type colour: VM</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2f6d72"></span><div><code>--type-lxc</code><b>#2f6d72</b><small>Type colour: LXC</small></div></div>
+      <div class="sw"><span class="chip" style="background:#5a4b7d"></span><div><code>--type-app</code><b>#5a4b7d</b><small>Type colour: App</small></div></div>
+      <div class="sw"><span class="chip" style="background:#356f71"></span><div><code>--type-network</code><b>#356f71</b><small>Type colour: Network</small></div></div>
+      <div class="sw"><span class="chip" style="background:#5c4d7a"></span><div><code>--scroll-thumb</code><b>#5c4d7a</b><small>Scrollbar</small></div></div></div>
+        <h4>Contrast (WCAG)</h4>
+        <table class="checks"><tbody><tr><td>Text on panel</td><td class="num">11.7 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Muted text on panel</td><td class="num">4.8 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on surface</td><td class="num">13.4 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Button text on accent</td><td class="num">9.6 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on secondary button</td><td class="num">11.7 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Borders against panel</td><td class="num">1.9 : 1</td><td><span class="badge warn">Subtle</span> <span class="hint">min 3</span></td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="theme" id="midnight">
+    <header class="theme-head"><h2>Crimson</h2><span class="tag">Dark</span><code>data-theme="midnight"</code></header>
+    <div class="theme-grid">
+      <div class="preview" data-dark style="--bg:#141416;--bg-bottom:#0c0c0d;--wave:#141416;--phone:#19191c;--panel:#212125;--text:#f4f4f5;--muted:#a6a6ad;--line:#4a4a52;--yellow:#ef5a5f;--mint:#24342b;--blue:#3a2529;--danger:#ff7b84;--type-hardware:#2c2c32;--type-vm:#28282d;--type-lxc:#2b2a2e;--type-app:#3a2427;--type-network:#303036;--shadow:0 16px 34px rgba(0, 0, 0, 0.65);--scroll-track:#141416;--scroll-thumb:#4a4a52;--scroll-thumb-hover:#ef5a5f;--app-pad:clamp(10px, 1.1vw, 20px);--space-1:0.3rem;--space-2:0.5rem;--space-3:0.75rem;--space-4:1rem">
+        <div class="p-app">
+          <div class="p-panel">
+            <h3>Topology</h3>
+            <p class="p-text">Proxmox Node 1 <span class="p-muted">Hypervisor</span></p>
+            <input class="p-input" placeholder="Search name, IP, type or subnet..." />
+            <div class="p-row p-nav">
+              <button class="p-btn p-secondary">🌐 IP View</button>
+              <button class="p-btn p-primary">Topology</button>
+              <button class="p-btn p-secondary">🗄️ Rack View</button>
+              <span class="p-switch"><b>Graph</b><i>Tree</i></span>
+            </div>
+            <div class="p-row">
+              <button class="p-btn p-primary">Save changes</button>
+              <button class="p-btn">Cancel</button>
+              <button class="p-btn p-danger">Delete</button>
+            </div>
+            <div class="p-row">
+              <span class="p-type" style="background:var(--type-hardware)">Hardware</span>
+              <span class="p-type" style="background:var(--type-vm)">VM</span>
+              <span class="p-type" style="background:var(--type-lxc)">LXC</span>
+              <span class="p-type" style="background:var(--type-app)">App</span>
+              <span class="p-type" style="background:var(--type-network)">Network</span>
+            </div>
+            <div class="p-row">
+              <span class="p-status"><i style="background:#3fbf6f"></i>Online</span>
+              <span class="p-status"><i style="background:#e0707e"></i>Offline</span>
+              <span class="p-stats">43 visible / 43 total</span>
+            </div>
+          </div>
+          <div class="p-map">
+            <div class="p-node" style="left:50%;top:18px;background:var(--type-hardware)">◆</div>
+            <div class="p-label" style="left:50%;top:58px">Core Switch</div>
+            <svg class="p-lines" viewBox="0 0 300 150" preserveAspectRatio="none"><path d="M150 40 V75 Q150 82 143 82 H82 Q75 82 75 89 V112 M150 75 V112 M150 82 H218 Q225 82 225 89 V112"/></svg>
+            <div class="p-node" style="left:25%;top:112px;background:var(--type-vm)">▣</div>
+            <div class="p-node" style="left:50%;top:112px;background:var(--type-lxc)">▤</div>
+            <div class="p-node" style="left:75%;top:112px;background:var(--type-app)">●</div>
+          </div>
+        </div>
+      </div>
+      <div class="info">
+        <h4>Colours</h4>
+        <div class="swatches">
+      <div class="sw"><span class="chip" style="background:#141416"></span><div><code>--bg</code><b>#141416</b><small>Page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#0c0c0d"></span><div><code>--bg-bottom</code><b>#0c0c0d</b><small>Lower page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#19191c"></span><div><code>--phone</code><b>#19191c</b><small>App surface (dialogs, bars)</small></div></div>
+      <div class="sw"><span class="chip" style="background:#212125"></span><div><code>--panel</code><b>#212125</b><small>Panels, cards, inputs</small></div></div>
+      <div class="sw"><span class="chip" style="background:#f4f4f5"></span><div><code>--text</code><b>#f4f4f5</b><small>Main text</small></div></div>
+      <div class="sw"><span class="chip" style="background:#a6a6ad"></span><div><code>--muted</code><b>#a6a6ad</b><small>Secondary text, labels, placeholders</small></div></div>
+      <div class="sw"><span class="chip" style="background:#4a4a52"></span><div><code>--line</code><b>#4a4a52</b><small>Borders, outlines, dots</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ef5a5f"></span><div><code>--yellow</code><b>#ef5a5f</b><small>Accent: primary buttons, active states, focus</small></div></div>
+      <div class="sw"><span class="chip" style="background:#24342b"></span><div><code>--mint</code><b>#24342b</b><small>Soft success tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3a2529"></span><div><code>--blue</code><b>#3a2529</b><small>Soft info tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ff7b84"></span><div><code>--danger</code><b>#ff7b84</b><small>Delete, errors, Clear All</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2c2c32"></span><div><code>--type-hardware</code><b>#2c2c32</b><small>Type colour: Hardware</small></div></div>
+      <div class="sw"><span class="chip" style="background:#28282d"></span><div><code>--type-vm</code><b>#28282d</b><small>Type colour: VM</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2b2a2e"></span><div><code>--type-lxc</code><b>#2b2a2e</b><small>Type colour: LXC</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3a2427"></span><div><code>--type-app</code><b>#3a2427</b><small>Type colour: App</small></div></div>
+      <div class="sw"><span class="chip" style="background:#303036"></span><div><code>--type-network</code><b>#303036</b><small>Type colour: Network</small></div></div>
+      <div class="sw"><span class="chip" style="background:#4a4a52"></span><div><code>--scroll-thumb</code><b>#4a4a52</b><small>Scrollbar</small></div></div></div>
+        <h4>Contrast (WCAG)</h4>
+        <table class="checks"><tbody><tr><td>Text on panel</td><td class="num">14.6 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Muted text on panel</td><td class="num">6.6 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on surface</td><td class="num">16.0 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Button text on accent</td><td class="num">5.0 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on secondary button</td><td class="num">14.6 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Borders against panel</td><td class="num">1.8 : 1</td><td><span class="badge warn">Subtle</span> <span class="hint">min 3</span></td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="theme" id="carbon">
+    <header class="theme-head"><h2>Carbon</h2><span class="tag">Dark</span><code>data-theme="carbon"</code></header>
+    <div class="theme-grid">
+      <div class="preview" data-dark style="--bg:#16181b;--bg-bottom:#0e0f11;--wave:#16181b;--phone:#1e2125;--panel:#282c31;--text:#e6e8ea;--muted:#9aa1a9;--line:#444b54;--yellow:#e0c060;--mint:#2c4136;--blue:#2a3a4c;--danger:#e08484;--type-hardware:#283540;--type-vm:#2c333d;--type-lxc:#2a3a36;--type-app:#3a3346;--type-network:#2a3a32;--shadow:0 16px 34px rgba(0, 0, 0, 0.6);--scroll-track:#131518;--scroll-thumb:#444b54;--scroll-thumb-hover:#5e6670;--app-pad:clamp(10px, 1.1vw, 20px);--space-1:0.3rem;--space-2:0.5rem;--space-3:0.75rem;--space-4:1rem">
+        <div class="p-app">
+          <div class="p-panel">
+            <h3>Topology</h3>
+            <p class="p-text">Proxmox Node 1 <span class="p-muted">Hypervisor</span></p>
+            <input class="p-input" placeholder="Search name, IP, type or subnet..." />
+            <div class="p-row p-nav">
+              <button class="p-btn p-secondary">🌐 IP View</button>
+              <button class="p-btn p-primary">Topology</button>
+              <button class="p-btn p-secondary">🗄️ Rack View</button>
+              <span class="p-switch"><b>Graph</b><i>Tree</i></span>
+            </div>
+            <div class="p-row">
+              <button class="p-btn p-primary">Save changes</button>
+              <button class="p-btn">Cancel</button>
+              <button class="p-btn p-danger">Delete</button>
+            </div>
+            <div class="p-row">
+              <span class="p-type" style="background:var(--type-hardware)">Hardware</span>
+              <span class="p-type" style="background:var(--type-vm)">VM</span>
+              <span class="p-type" style="background:var(--type-lxc)">LXC</span>
+              <span class="p-type" style="background:var(--type-app)">App</span>
+              <span class="p-type" style="background:var(--type-network)">Network</span>
+            </div>
+            <div class="p-row">
+              <span class="p-status"><i style="background:#3fbf6f"></i>Online</span>
+              <span class="p-status"><i style="background:#e0707e"></i>Offline</span>
+              <span class="p-stats">43 visible / 43 total</span>
+            </div>
+          </div>
+          <div class="p-map">
+            <div class="p-node" style="left:50%;top:18px;background:var(--type-hardware)">◆</div>
+            <div class="p-label" style="left:50%;top:58px">Core Switch</div>
+            <svg class="p-lines" viewBox="0 0 300 150" preserveAspectRatio="none"><path d="M150 40 V75 Q150 82 143 82 H82 Q75 82 75 89 V112 M150 75 V112 M150 82 H218 Q225 82 225 89 V112"/></svg>
+            <div class="p-node" style="left:25%;top:112px;background:var(--type-vm)">▣</div>
+            <div class="p-node" style="left:50%;top:112px;background:var(--type-lxc)">▤</div>
+            <div class="p-node" style="left:75%;top:112px;background:var(--type-app)">●</div>
+          </div>
+        </div>
+      </div>
+      <div class="info">
+        <h4>Colours</h4>
+        <div class="swatches">
+      <div class="sw"><span class="chip" style="background:#16181b"></span><div><code>--bg</code><b>#16181b</b><small>Page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#0e0f11"></span><div><code>--bg-bottom</code><b>#0e0f11</b><small>Lower page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#1e2125"></span><div><code>--phone</code><b>#1e2125</b><small>App surface (dialogs, bars)</small></div></div>
+      <div class="sw"><span class="chip" style="background:#282c31"></span><div><code>--panel</code><b>#282c31</b><small>Panels, cards, inputs</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e6e8ea"></span><div><code>--text</code><b>#e6e8ea</b><small>Main text</small></div></div>
+      <div class="sw"><span class="chip" style="background:#9aa1a9"></span><div><code>--muted</code><b>#9aa1a9</b><small>Secondary text, labels, placeholders</small></div></div>
+      <div class="sw"><span class="chip" style="background:#444b54"></span><div><code>--line</code><b>#444b54</b><small>Borders, outlines, dots</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e0c060"></span><div><code>--yellow</code><b>#e0c060</b><small>Accent: primary buttons, active states, focus</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2c4136"></span><div><code>--mint</code><b>#2c4136</b><small>Soft success tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2a3a4c"></span><div><code>--blue</code><b>#2a3a4c</b><small>Soft info tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e08484"></span><div><code>--danger</code><b>#e08484</b><small>Delete, errors, Clear All</small></div></div>
+      <div class="sw"><span class="chip" style="background:#283540"></span><div><code>--type-hardware</code><b>#283540</b><small>Type colour: Hardware</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2c333d"></span><div><code>--type-vm</code><b>#2c333d</b><small>Type colour: VM</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2a3a36"></span><div><code>--type-lxc</code><b>#2a3a36</b><small>Type colour: LXC</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3a3346"></span><div><code>--type-app</code><b>#3a3346</b><small>Type colour: App</small></div></div>
+      <div class="sw"><span class="chip" style="background:#2a3a32"></span><div><code>--type-network</code><b>#2a3a32</b><small>Type colour: Network</small></div></div>
+      <div class="sw"><span class="chip" style="background:#444b54"></span><div><code>--scroll-thumb</code><b>#444b54</b><small>Scrollbar</small></div></div></div>
+        <h4>Contrast (WCAG)</h4>
+        <table class="checks"><tbody><tr><td>Text on panel</td><td class="num">11.4 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Muted text on panel</td><td class="num">5.4 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on surface</td><td class="num">13.2 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Button text on accent</td><td class="num">9.5 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on secondary button</td><td class="num">11.4 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Borders against panel</td><td class="num">1.6 : 1</td><td><span class="badge warn">Subtle</span> <span class="hint">min 3</span></td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="theme" id="nord">
+    <header class="theme-head"><h2>Nord</h2><span class="tag">Dark</span><code>data-theme="nord"</code></header>
+    <div class="theme-grid">
+      <div class="preview" data-dark style="--bg:#2e3440;--bg-bottom:#232831;--wave:#2e3440;--phone:#3b4252;--panel:#434c5e;--text:#eceff4;--muted:#bcc5d6;--line:#5a6478;--yellow:#ebcb8b;--mint:#4a5d52;--blue:#4c5d75;--danger:#bf616a;--type-hardware:#3e4a5e;--type-vm:#3a4456;--type-lxc:#3a4d4a;--type-app:#45405a;--type-network:#3b4a44;--shadow:0 16px 34px rgba(10, 12, 18, 0.6);--scroll-track:#2a303b;--scroll-thumb:#5a6478;--scroll-thumb-hover:#76819a;--app-pad:clamp(10px, 1.1vw, 20px);--space-1:0.3rem;--space-2:0.5rem;--space-3:0.75rem;--space-4:1rem">
+        <div class="p-app">
+          <div class="p-panel">
+            <h3>Topology</h3>
+            <p class="p-text">Proxmox Node 1 <span class="p-muted">Hypervisor</span></p>
+            <input class="p-input" placeholder="Search name, IP, type or subnet..." />
+            <div class="p-row p-nav">
+              <button class="p-btn p-secondary">🌐 IP View</button>
+              <button class="p-btn p-primary">Topology</button>
+              <button class="p-btn p-secondary">🗄️ Rack View</button>
+              <span class="p-switch"><b>Graph</b><i>Tree</i></span>
+            </div>
+            <div class="p-row">
+              <button class="p-btn p-primary">Save changes</button>
+              <button class="p-btn">Cancel</button>
+              <button class="p-btn p-danger">Delete</button>
+            </div>
+            <div class="p-row">
+              <span class="p-type" style="background:var(--type-hardware)">Hardware</span>
+              <span class="p-type" style="background:var(--type-vm)">VM</span>
+              <span class="p-type" style="background:var(--type-lxc)">LXC</span>
+              <span class="p-type" style="background:var(--type-app)">App</span>
+              <span class="p-type" style="background:var(--type-network)">Network</span>
+            </div>
+            <div class="p-row">
+              <span class="p-status"><i style="background:#3fbf6f"></i>Online</span>
+              <span class="p-status"><i style="background:#e0707e"></i>Offline</span>
+              <span class="p-stats">43 visible / 43 total</span>
+            </div>
+          </div>
+          <div class="p-map">
+            <div class="p-node" style="left:50%;top:18px;background:var(--type-hardware)">◆</div>
+            <div class="p-label" style="left:50%;top:58px">Core Switch</div>
+            <svg class="p-lines" viewBox="0 0 300 150" preserveAspectRatio="none"><path d="M150 40 V75 Q150 82 143 82 H82 Q75 82 75 89 V112 M150 75 V112 M150 82 H218 Q225 82 225 89 V112"/></svg>
+            <div class="p-node" style="left:25%;top:112px;background:var(--type-vm)">▣</div>
+            <div class="p-node" style="left:50%;top:112px;background:var(--type-lxc)">▤</div>
+            <div class="p-node" style="left:75%;top:112px;background:var(--type-app)">●</div>
+          </div>
+        </div>
+      </div>
+      <div class="info">
+        <h4>Colours</h4>
+        <div class="swatches">
+      <div class="sw"><span class="chip" style="background:#2e3440"></span><div><code>--bg</code><b>#2e3440</b><small>Page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#232831"></span><div><code>--bg-bottom</code><b>#232831</b><small>Lower page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3b4252"></span><div><code>--phone</code><b>#3b4252</b><small>App surface (dialogs, bars)</small></div></div>
+      <div class="sw"><span class="chip" style="background:#434c5e"></span><div><code>--panel</code><b>#434c5e</b><small>Panels, cards, inputs</small></div></div>
+      <div class="sw"><span class="chip" style="background:#eceff4"></span><div><code>--text</code><b>#eceff4</b><small>Main text</small></div></div>
+      <div class="sw"><span class="chip" style="background:#bcc5d6"></span><div><code>--muted</code><b>#bcc5d6</b><small>Secondary text, labels, placeholders</small></div></div>
+      <div class="sw"><span class="chip" style="background:#5a6478"></span><div><code>--line</code><b>#5a6478</b><small>Borders, outlines, dots</small></div></div>
+      <div class="sw"><span class="chip" style="background:#ebcb8b"></span><div><code>--yellow</code><b>#ebcb8b</b><small>Accent: primary buttons, active states, focus</small></div></div>
+      <div class="sw"><span class="chip" style="background:#4a5d52"></span><div><code>--mint</code><b>#4a5d52</b><small>Soft success tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#4c5d75"></span><div><code>--blue</code><b>#4c5d75</b><small>Soft info tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#bf616a"></span><div><code>--danger</code><b>#bf616a</b><small>Delete, errors, Clear All</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3e4a5e"></span><div><code>--type-hardware</code><b>#3e4a5e</b><small>Type colour: Hardware</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3a4456"></span><div><code>--type-vm</code><b>#3a4456</b><small>Type colour: VM</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3a4d4a"></span><div><code>--type-lxc</code><b>#3a4d4a</b><small>Type colour: LXC</small></div></div>
+      <div class="sw"><span class="chip" style="background:#45405a"></span><div><code>--type-app</code><b>#45405a</b><small>Type colour: App</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3b4a44"></span><div><code>--type-network</code><b>#3b4a44</b><small>Type colour: Network</small></div></div>
+      <div class="sw"><span class="chip" style="background:#5a6478"></span><div><code>--scroll-thumb</code><b>#5a6478</b><small>Scrollbar</small></div></div></div>
+        <h4>Contrast (WCAG)</h4>
+        <table class="checks"><tbody><tr><td>Text on panel</td><td class="num">7.5 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Muted text on panel</td><td class="num">5.0 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on surface</td><td class="num">8.7 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Button text on accent</td><td class="num">10.8 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on secondary button</td><td class="num">7.5 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Borders against panel</td><td class="num">1.4 : 1</td><td><span class="badge warn">Subtle</span> <span class="hint">min 3</span></td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="theme" id="grape">
+    <header class="theme-head"><h2>Matrix</h2><span class="tag">Dark</span><code>data-theme="grape"</code></header>
+    <div class="theme-grid">
+      <div class="preview" data-dark style="--bg:#0b0f0c;--bg-bottom:#070908;--wave:#0b0f0c;--phone:#0f1511;--panel:#141c16;--text:#d6eadb;--muted:#86a68f;--line:#3a8455;--yellow:#5ccf86;--mint:#1a3d26;--blue:#1d3a27;--danger:#e0707e;--type-hardware:#1a3524;--type-vm:#172d1f;--type-lxc:#173a2a;--type-app:#1f2c1c;--type-network:#1c4229;--shadow:0 16px 34px rgba(0, 0, 0, 0.6);--scroll-track:#0b0f0c;--scroll-thumb:#3a8455;--scroll-thumb-hover:#3f8a59;--app-pad:clamp(10px, 1.1vw, 20px);--space-1:0.3rem;--space-2:0.5rem;--space-3:0.75rem;--space-4:1rem">
+        <div class="p-app">
+          <div class="p-panel">
+            <h3>Topology</h3>
+            <p class="p-text">Proxmox Node 1 <span class="p-muted">Hypervisor</span></p>
+            <input class="p-input" placeholder="Search name, IP, type or subnet..." />
+            <div class="p-row p-nav">
+              <button class="p-btn p-secondary">🌐 IP View</button>
+              <button class="p-btn p-primary">Topology</button>
+              <button class="p-btn p-secondary">🗄️ Rack View</button>
+              <span class="p-switch"><b>Graph</b><i>Tree</i></span>
+            </div>
+            <div class="p-row">
+              <button class="p-btn p-primary">Save changes</button>
+              <button class="p-btn">Cancel</button>
+              <button class="p-btn p-danger">Delete</button>
+            </div>
+            <div class="p-row">
+              <span class="p-type" style="background:var(--type-hardware)">Hardware</span>
+              <span class="p-type" style="background:var(--type-vm)">VM</span>
+              <span class="p-type" style="background:var(--type-lxc)">LXC</span>
+              <span class="p-type" style="background:var(--type-app)">App</span>
+              <span class="p-type" style="background:var(--type-network)">Network</span>
+            </div>
+            <div class="p-row">
+              <span class="p-status"><i style="background:#3fbf6f"></i>Online</span>
+              <span class="p-status"><i style="background:#e0707e"></i>Offline</span>
+              <span class="p-stats">43 visible / 43 total</span>
+            </div>
+          </div>
+          <div class="p-map">
+            <div class="p-node" style="left:50%;top:18px;background:var(--type-hardware)">◆</div>
+            <div class="p-label" style="left:50%;top:58px">Core Switch</div>
+            <svg class="p-lines" viewBox="0 0 300 150" preserveAspectRatio="none"><path d="M150 40 V75 Q150 82 143 82 H82 Q75 82 75 89 V112 M150 75 V112 M150 82 H218 Q225 82 225 89 V112"/></svg>
+            <div class="p-node" style="left:25%;top:112px;background:var(--type-vm)">▣</div>
+            <div class="p-node" style="left:50%;top:112px;background:var(--type-lxc)">▤</div>
+            <div class="p-node" style="left:75%;top:112px;background:var(--type-app)">●</div>
+          </div>
+        </div>
+      </div>
+      <div class="info">
+        <h4>Colours</h4>
+        <div class="swatches">
+      <div class="sw"><span class="chip" style="background:#0b0f0c"></span><div><code>--bg</code><b>#0b0f0c</b><small>Page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#070908"></span><div><code>--bg-bottom</code><b>#070908</b><small>Lower page background</small></div></div>
+      <div class="sw"><span class="chip" style="background:#0f1511"></span><div><code>--phone</code><b>#0f1511</b><small>App surface (dialogs, bars)</small></div></div>
+      <div class="sw"><span class="chip" style="background:#141c16"></span><div><code>--panel</code><b>#141c16</b><small>Panels, cards, inputs</small></div></div>
+      <div class="sw"><span class="chip" style="background:#d6eadb"></span><div><code>--text</code><b>#d6eadb</b><small>Main text</small></div></div>
+      <div class="sw"><span class="chip" style="background:#86a68f"></span><div><code>--muted</code><b>#86a68f</b><small>Secondary text, labels, placeholders</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3a8455"></span><div><code>--line</code><b>#3a8455</b><small>Borders, outlines, dots</small></div></div>
+      <div class="sw"><span class="chip" style="background:#5ccf86"></span><div><code>--yellow</code><b>#5ccf86</b><small>Accent: primary buttons, active states, focus</small></div></div>
+      <div class="sw"><span class="chip" style="background:#1a3d26"></span><div><code>--mint</code><b>#1a3d26</b><small>Soft success tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#1d3a27"></span><div><code>--blue</code><b>#1d3a27</b><small>Soft info tint</small></div></div>
+      <div class="sw"><span class="chip" style="background:#e0707e"></span><div><code>--danger</code><b>#e0707e</b><small>Delete, errors, Clear All</small></div></div>
+      <div class="sw"><span class="chip" style="background:#1a3524"></span><div><code>--type-hardware</code><b>#1a3524</b><small>Type colour: Hardware</small></div></div>
+      <div class="sw"><span class="chip" style="background:#172d1f"></span><div><code>--type-vm</code><b>#172d1f</b><small>Type colour: VM</small></div></div>
+      <div class="sw"><span class="chip" style="background:#173a2a"></span><div><code>--type-lxc</code><b>#173a2a</b><small>Type colour: LXC</small></div></div>
+      <div class="sw"><span class="chip" style="background:#1f2c1c"></span><div><code>--type-app</code><b>#1f2c1c</b><small>Type colour: App</small></div></div>
+      <div class="sw"><span class="chip" style="background:#1c4229"></span><div><code>--type-network</code><b>#1c4229</b><small>Type colour: Network</small></div></div>
+      <div class="sw"><span class="chip" style="background:#3a8455"></span><div><code>--scroll-thumb</code><b>#3a8455</b><small>Scrollbar</small></div></div></div>
+        <h4>Contrast (WCAG)</h4>
+        <table class="checks"><tbody><tr><td>Text on panel</td><td class="num">13.8 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Muted text on panel</td><td class="num">6.5 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on surface</td><td class="num">14.7 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Button text on accent</td><td class="num">8.6 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 4.5</span></td></tr><tr><td>Text on secondary button</td><td class="num">13.8 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 7</span></td></tr><tr><td>Borders against panel</td><td class="num">3.8 : 1</td><td><span class="badge ok">OK</span> <span class="hint">min 3</span></td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

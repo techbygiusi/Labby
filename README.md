@@ -180,11 +180,27 @@ IP View gives a subnet-oriented overview of your used addresses.
 
 ---
 
+## 🧩 Browser Extension (Labby Companion)
+
+Labby ships a Chromium extension for Chrome, Edge, Brave, Vivaldi and other Chromium browsers. Download it in Labby under **Config › Browser Extension**, the dialog also contains a short install guide.
+
+- **IP Search:** same search and subnet grouping as IP View, next free addresses per subnet, copy, open and ping
+- **Credentials:** password safe over the credentials stored in Labby, shown only when the API key has `credentials:read`; add, edit and remove with `inventory:write` + `credentials:write`
+- Follows the active Labby theme, including custom themes
+- Right-click lookup of selected text, `labby` keyword in the address bar, `Alt+Shift+L`
+- Uses only the scoped Agent API; credentials are never stored in the browser
+
+Install: unpack the ZIP, open `chrome://extensions`, enable Developer mode, **Load unpacked**, then enter the Labby URL and an API key in the extension settings. To update, unpack the new ZIP over the same folder and click **Reload extension** in the extension settings.
+
+The source lives in `browser-extension/`; the Docker build zips it into `/downloads`.
+
+---
+
 ## 🎨 Themes & UI
 
 Labby has a built-in theme system with classic light themes, dark themes and custom themes.
 
-- Built-in themes: Light, Ocean, Forest, Rose, Solar, Dark, Midnight, Carbon, Nord and Matrix
+- Built-in themes: Light, Ocean, Forest, Rose, Solar, Dark, Crimson, Carbon, Nord and Matrix
 - Custom theme editor
 - Theme color fields for background, panels, text, borders, status colors and resource colors
 - Custom themes are stored centrally in `/data/labby.json`, shared across browsers and devices, and included in config export/import
@@ -406,6 +422,19 @@ volumes:
     driver: local
 ```
 
+### Cross-origin access (CORS)
+
+The web app and the API are served from the same origin, so no CORS setup is needed for normal use. By default the API sends no CORS headers to other websites: a page on another origin cannot read Labby's data, and cross-site write requests are refused.
+
+- The **Labby Companion** browser extension keeps working: `chrome-extension://` and `moz-extension://` origins are allowed on the key-protected `/api/agent/*` routes.
+- To let other origins use the API (for example a separate frontend), list them in `CORS_ORIGINS`, comma-separated, with scheme and port:
+
+```yaml
+    environment:
+      - DATA_DIR=/data
+      - CORS_ORIGINS=https://labby.example.com,http://192.168.1.5:8080
+```
+
 ### Built-in local and SMB/NAS backups
 
 Labby can write encrypted `.labbybackup` files either to the local `/data/backups` directory or directly to an SMB/NAS share configured in **Config → Backup Config**.
@@ -522,6 +551,8 @@ docker/
 
 nginx/
   default.conf        # Reverse proxy /api/* to the local backend
+
+browser-extension/    # Labby Companion Chromium extension (zipped into /downloads at build time)
 
 Dockerfile            # Combined frontend and backend image
 docker-compose.yml    # Single-container deployment

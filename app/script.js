@@ -152,6 +152,34 @@ const cliCommandSearch = document.getElementById('cli-command-search');
 const cliCommandList = document.getElementById('cli-command-list');
 const cliCommandAdd = document.getElementById('cli-command-add');
 const cliCommandEdit = document.getElementById('cli-command-edit');
+
+// Saved-commands panel in the desktop CLI can be collapsed to a slim rail; the choice is remembered.
+(function initCliCommandToggle() {
+  const toggle = document.getElementById('cli-command-toggle');
+  const shell = document.querySelector('.cli-shell-desktop');
+  if (!toggle || !shell) return;
+  const key = 'labby-cli-commands-collapsed';
+  const apply = (collapsed) => {
+    shell.classList.toggle('commands-collapsed', collapsed);
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    const text = collapsed ? 'Expand commands' : 'Collapse commands';
+    toggle.title = text;
+    toggle.setAttribute('aria-label', text);
+  };
+  let collapsed = false;
+  try { collapsed = localStorage.getItem(key) === '1'; } catch {}
+  apply(collapsed);
+  const flip = () => {
+    collapsed = !collapsed;
+    apply(collapsed);
+    try { localStorage.setItem(key, collapsed ? '1' : '0'); } catch {}
+  };
+  toggle.addEventListener('click', flip);
+  // In the collapsed rail the whole strip is clickable, not only the small arrow.
+  shell.querySelector('.cli-command-panel')?.addEventListener('click', (event) => {
+    if (collapsed && !event.target.closest('#cli-command-toggle')) flip();
+  });
+})();
 const cliCommandDialog = document.getElementById('cli-command-dialog');
 const cliCommandDialogTitle = document.getElementById('cli-command-dialog-title');
 const cliCommandName = document.getElementById('cli-command-name');
@@ -218,7 +246,7 @@ let commandSnippets = [];
 let selectedCommandSnippetId = null;
 let editingCommandSnippetId = null;
 let toastTimer = null;
-let treeViewMode = 'tree';
+let treeViewMode = 'graph';
 let lastTypeSelection = typeSelect.value;
 let lastHardwareKindSelection = hardwareKindSelect.value;
 let pollingInterval = null;
@@ -811,7 +839,8 @@ treeToggle.addEventListener('click', () => {
   if (ipDialog.open) ipDialog.close();
   if (configDialog.open) configDialog.close();
   treeDialog.showModal();
-  requestAnimationFrame(() => setTreeMode(treeViewMode));
+  // Topology always opens on the Graph view.
+  requestAnimationFrame(() => setTreeMode('graph'));
 });
 
 
@@ -1117,28 +1146,19 @@ function backupPanelHtml(status) {
             </span>
           </label>
           <label>Schedule type
-            <select data-backup-field="frequency"${disabledAttr}>
-              <option value="hourly" ${frequency === 'hourly' ? 'selected' : ''}>Hourly</option>
-              <option value="daily" ${frequency === 'daily' ? 'selected' : ''}>Daily</option>
-              <option value="weekly" ${frequency === 'weekly' ? 'selected' : ''}>Weekly</option>
-            </select>
+            ${labbySelectHtml('frequency', [{ value: 'hourly', label: 'Hourly' }, { value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }], frequency, disabledAttr)}
           </label>
           <label>Storage target
-            <select data-backup-field="target" data-current-target="${escapeAttr(currentTarget)}"${disabledAttr}>
-              <option value="local" ${currentTarget === 'local' ? 'selected' : ''}>${escapeHtml(targets.local?.label || 'Local (/data/backups)')}</option>
-              <option value="smb" ${currentTarget === 'smb' ? 'selected' : ''}>Direct SMB share</option>
-            </select>
+            ${labbySelectHtml('target', [{ value: 'local', label: targets.local?.label || 'Local (/data/backups)' }, { value: 'smb', label: 'Direct SMB share' }], currentTarget, disabledAttr, ` data-current-target="${escapeAttr(currentTarget)}"`)}
           </label>
           <label class="backup-schedule-field" data-backup-schedule-field="hourlyMinute"${frequency === 'hourly' ? '' : ' hidden'}>Minute of the hour
             <input data-backup-field="hourlyMinute" type="number" min="0" max="59" value="${escapeAttr(Number.isFinite(hourlyMinute) ? hourlyMinute : 0)}"${disabledAttr} />
           </label>
           <label class="backup-schedule-field" data-backup-schedule-field="scheduledTime"${frequency === 'hourly' ? ' hidden' : ''}>Time
-            <input data-backup-field="scheduledTime" type="time" value="${escapeAttr(scheduledTime)}"${disabledAttr} />
+            ${labbyTimePickerHtml('scheduledTime', scheduledTime, disabledAttr)}
           </label>
           <label class="backup-schedule-field" data-backup-schedule-field="weekday"${frequency === 'weekly' ? '' : ' hidden'}>Day of the week
-            <select data-backup-field="weekday"${disabledAttr}>
-              ${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map((day, idx) => `<option value="${idx}" ${String(cfg.weekday || '1') === String(idx) ? 'selected' : ''}>${day}</option>`).join('')}
-            </select>
+            ${labbySelectHtml('weekday', ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map((day, idx) => ({ value: String(idx), label: day })), String(cfg.weekday || '1'), disabledAttr)}
           </label>
           <label>Max backups to keep
             <input data-backup-field="maxBackups" type="number" min="1" max="100" value="${escapeAttr(cfg.maxBackups || 10)}"${disabledAttr} />
@@ -1269,6 +1289,151 @@ async function backupApiError(res, fallback) {
   }
 }
 
+// Themed dropdown (Backup panel): same look as the time picker, follows the theme
+// on desktop and Android/iOS instead of the native select popup.
+function labbySelectHtml(field, options, current, disabledAttr = '', extraAttrs = '') {
+  const selected = options.find((opt) => String(opt.value) === String(current)) || options[0];
+  const value = selected ? String(selected.value) : '';
+  return `<div class="labby-select" data-labby-select>
+    <input data-backup-field="${field}" type="hidden" value="${escapeAttr(value)}"${extraAttrs} />
+    <button type="button" class="labby-select-trigger" aria-haspopup="listbox" aria-expanded="false"${disabledAttr}>
+      <span data-labby-select-label>${escapeHtml(selected ? selected.label : '')}</span>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="labby-select-pop" role="listbox" hidden>
+      ${options.map((opt) => {
+        const on = String(opt.value) === value;
+        return `<button type="button" class="labby-select-opt${on ? ' is-selected' : ''}" role="option" data-value="${escapeAttr(opt.value)}" aria-selected="${on}">${escapeHtml(opt.label)}</button>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
+function bindLabbySelects(container) {
+  container.querySelectorAll('[data-labby-select]').forEach((picker) => {
+    const input = picker.querySelector('input[type="hidden"]');
+    const trigger = picker.querySelector('.labby-select-trigger');
+    const pop = picker.querySelector('.labby-select-pop');
+    const label = picker.querySelector('[data-labby-select-label]');
+    const setOpen = (open) => {
+      pop.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
+      picker.classList.toggle('is-open', open);
+      if (open) pop.querySelector('.is-selected')?.focus({ preventScroll: true });
+    };
+    trigger.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (trigger.disabled) return;
+      setOpen(pop.hidden);
+    });
+    pop.addEventListener('click', (event) => {
+      event.preventDefault();
+      const opt = event.target.closest('.labby-select-opt');
+      if (!opt) return;
+      pop.querySelectorAll('.labby-select-opt').forEach((b) => {
+        const on = b === opt;
+        b.classList.toggle('is-selected', on);
+        b.setAttribute('aria-selected', String(on));
+      });
+      const changed = input.value !== opt.dataset.value;
+      input.value = opt.dataset.value;
+      label.textContent = opt.textContent;
+      setOpen(false);
+      trigger.focus();
+      if (changed) {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    // Backup panels are re-rendered; drop the listener once this picker is gone.
+    const closeOutside = (event) => {
+      if (!picker.isConnected) { document.removeEventListener('pointerdown', closeOutside); return; }
+      if (!pop.hidden && !picker.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    picker.addEventListener('keydown', (event) => {
+      if (pop.hidden) return;
+      const opts = [...pop.querySelectorAll('.labby-select-opt')];
+      const idx = opts.indexOf(document.activeElement);
+      if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); setOpen(false); trigger.focus(); }
+      else if (event.key === 'ArrowDown') { event.preventDefault(); opts[Math.min(opts.length - 1, idx + 1)]?.focus(); }
+      else if (event.key === 'ArrowUp') { event.preventDefault(); opts[Math.max(0, idx - 1)]?.focus(); }
+    });
+  });
+}
+
+// Themed 24h time picker (replaces the native browser/Android time popup).
+function labbyTimePickerHtml(field, value, disabledAttr = '') {
+  const time = /^\d{2}:\d{2}$/.test(value || '') ? value : '02:00';
+  const [hh, mm] = time.split(':');
+  const col = (kind, count, current) => Array.from({ length: count }, (_, i) => {
+    const v = String(i).padStart(2, '0');
+    return `<button type="button" class="labby-time-opt${v === current ? ' is-selected' : ''}" data-time-${kind}="${v}" aria-selected="${v === current}">${v}</button>`;
+  }).join('');
+  return `<div class="labby-time" data-labby-time>
+    <input data-backup-field="${field}" type="hidden" value="${escapeAttr(time)}" />
+    <button type="button" class="labby-time-trigger" aria-expanded="false" aria-label="Choose time"${disabledAttr}>
+      <span data-labby-time-label>${escapeHtml(time)}</span>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <div class="labby-time-pop" hidden>
+      <div class="labby-time-col" role="listbox" aria-label="Hour"><span class="labby-time-head">Hour</span>${col('h', 24, hh)}</div>
+      <div class="labby-time-col" role="listbox" aria-label="Minute"><span class="labby-time-head">Min</span>${col('m', 60, mm)}</div>
+    </div>
+  </div>`;
+}
+
+function bindLabbyTimePickers(container) {
+  container.querySelectorAll('[data-labby-time]').forEach((picker) => {
+    const input = picker.querySelector('input[type="hidden"]');
+    const trigger = picker.querySelector('.labby-time-trigger');
+    const pop = picker.querySelector('.labby-time-pop');
+    const label = picker.querySelector('[data-labby-time-label]');
+    const scrollToSelected = () => pop.querySelectorAll('.labby-time-col').forEach((colEl) => {
+      const sel = colEl.querySelector('.is-selected');
+      if (sel) colEl.scrollTop = sel.offsetTop - colEl.clientHeight / 2 + sel.offsetHeight / 2;
+    });
+    const setOpen = (open) => {
+      pop.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
+      picker.classList.toggle('is-open', open);
+      if (open) scrollToSelected();
+    };
+    trigger.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (trigger.disabled) return;
+      setOpen(pop.hidden);
+    });
+    pop.addEventListener('click', (event) => {
+      event.preventDefault();
+      const opt = event.target.closest('.labby-time-opt');
+      if (!opt) return;
+      const [hh, mm] = (input.value || '02:00').split(':');
+      const next = opt.dataset.timeH !== undefined ? `${opt.dataset.timeH}:${mm}` : `${hh}:${opt.dataset.timeM}`;
+      const kind = opt.dataset.timeH !== undefined ? 'h' : 'm';
+      pop.querySelectorAll(`[data-time-${kind}]`).forEach((b) => {
+        const on = b === opt;
+        b.classList.toggle('is-selected', on);
+        b.setAttribute('aria-selected', String(on));
+      });
+      input.value = next;
+      label.textContent = next;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      if (kind === 'm') setOpen(false);
+    });
+    // Backup panels are re-rendered; drop the listener once this picker is gone.
+    const closeOutside = (event) => {
+      if (!picker.isConnected) { document.removeEventListener('pointerdown', closeOutside); return; }
+      if (!pop.hidden && !picker.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    picker.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !pop.hidden) { event.stopPropagation(); event.preventDefault(); setOpen(false); trigger.focus(); }
+    });
+  });
+}
+
 function updateBackupPanelState(container) {
   const target = container.querySelector('[data-backup-field="target"]')?.value || 'local';
   const frequency = container.querySelector('[data-backup-field="frequency"]')?.value || 'daily';
@@ -1298,6 +1463,8 @@ function updateBackupPanelState(container) {
 
 function bindBackupPanel(container) {
   const markDirty = () => { backupConfigFormDirty = true; };
+  bindLabbyTimePickers(container);
+  bindLabbySelects(container);
   container.addEventListener('input', markDirty);
   container.addEventListener('change', markDirty);
   container.querySelector('[data-backup-log-toggle]')?.addEventListener('click', (event) => {
@@ -5570,7 +5737,10 @@ function buildGraphView() {
     const empty = document.createElement('p');
     empty.className = 'tree-empty empty-state empty-state-compact';
     empty.textContent = 'No non-network resources to display in graph view.';
-    canvas.appendChild(empty);
+    canvas.remove();
+    tip.remove();
+    wrap.classList.add('graph-wrap-empty');
+    wrap.appendChild(empty);
     return wrap;
   }
 
@@ -5579,7 +5749,7 @@ function buildGraphView() {
   const viewportHeight = Math.max(isMobile() ? 560 : 460, (graphHost?.clientHeight || treeContent.clientHeight || window.innerHeight * 0.65) - 34);
   const minWidthForItems = isMobile()
     ? Math.max(viewportWidth, graphItems.length * 230, 1100)
-    : Math.max(1200, graphItems.length * 240);
+    : Math.max(1200, graphItems.length * 180);
   const minHeightForItems = isMobile()
     ? Math.max(720, Math.ceil(graphItems.length / 5) * 150)
     : Math.max(560, Math.ceil(graphItems.length / 7) * 172);
@@ -5684,7 +5854,7 @@ function buildGraphView() {
 
   const rawX = new Map();
   let cursor = 0;
-  const horizontalStep = isMobile() ? 220 : 240;
+  const horizontalStep = isMobile() ? 220 : 180;
 
   function assignX(nodeId, trail = new Set()) {
     if (rawX.has(nodeId)) return rawX.get(nodeId);
@@ -5854,7 +6024,8 @@ function buildGraphView() {
 
     const topPadding = isMobile() ? 76 : 44;
     const maxDepth = Math.max(1, Math.max(...depthValues));
-    const layerGap = isMobile() ? Math.max(165, Math.round((height - topPadding - 120) / maxDepth)) : Math.max(116, Math.round((height - topPadding - 60) / maxDepth));
+    // Desktop: fixed layer distance so the graph keeps its shape when it is fitted into view.
+    const layerGap = isMobile() ? Math.max(165, Math.round((height - topPadding - 120) / maxDepth)) : 150;
 
     graphItems.forEach((item) => {
       const x = startX + (rawX.get(item.id) - minRawX) * compress;
@@ -5887,44 +6058,115 @@ function buildGraphView() {
   links.style.width = `${width}px`;
   links.style.height = `${height}px`;
 
-  graphEdges.forEach(({ sourceId, targetId }) => {
+  // Two kinds of lines:
+  //  - hierarchy (uplink / hosted on): always visible, drawn as a clean org-chart
+  //    (down, across on one shared bus per parent, down) so lines never cross labels;
+  //  - every other connection: hidden until a node is hovered/tapped, then shown
+  //    dashed together with the nodes it connects to, while everything else fades.
+  const edgeKey = (a, b) => [a, b].sort().join('::');
+  const hierarchyKeys = new Set(hierarchyEdges.map(({ sourceId, targetId }) => edgeKey(sourceId, targetId)));
+  const extraEdges = graphEdges.filter(({ sourceId, targetId }) => !hierarchyKeys.has(edgeKey(sourceId, targetId)));
+  const edgeEls = new Map(graphItems.map((item) => [item.id, []]));
+  const neighbours = new Map(graphItems.map((item) => [item.id, new Set()]));
+  const labelBottom = isMobile() ? 74 : 66;
+
+  function registerEdge(el, sourceId, targetId) {
+    edgeEls.get(sourceId)?.push(el);
+    edgeEls.get(targetId)?.push(el);
+    neighbours.get(sourceId)?.add(targetId);
+    neighbours.get(targetId)?.add(sourceId);
+  }
+
+  const extraLayer = document.createElementNS(svgNS, 'g');
+  extraLayer.setAttribute('class', 'graph-links-extra');
+  const treeLayer = document.createElementNS(svgNS, 'g');
+  treeLayer.setAttribute('class', 'graph-links-tree');
+  links.appendChild(extraLayer);
+  links.appendChild(treeLayer);
+
+  hierarchyEdges.forEach(({ sourceId, targetId }) => {
     const from = positions.get(sourceId);
     const to = positions.get(targetId);
     if (!from || !to) return;
-
-    const drawDownward = from.y <= to.y;
-    const source = drawDownward ? from : to;
-    const target = drawDownward ? to : from;
-    const startX = source.x;
-    const startY = source.y + graphNodeRadius;
-    const endX = target.x;
-    const endY = target.y - graphNodeRadius;
-
-    const curve = document.createElementNS(svgNS, 'path');
-    if (isMobile() && canvas.dataset.mobileGraphLayout === 'compact' && endY - startY > 240) {
-      const railX = startX + 106;
-      const exitY = startY + 68;
-      const entryY = endY - 44;
-      curve.setAttribute('d', `M ${startX} ${startY} L ${startX} ${exitY} L ${railX} ${exitY} L ${railX} ${entryY} L ${endX} ${entryY} L ${endX} ${endY}`);
-    } else if (Math.abs(endY - startY) < 28) {
-      const midY = startY + (isMobile() ? 48 : 34);
-      curve.setAttribute('d', `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`);
+    const sx = from.x;
+    const sy = from.y + graphNodeRadius;
+    const ex = to.x;
+    const ey = to.y - graphNodeRadius;
+    const path = document.createElementNS(svgNS, 'path');
+    if (ey - sy < 40) {
+      const midY = Math.max(sy, ey) + 34;
+      path.setAttribute('d', `M ${sx} ${sy} C ${sx} ${midY}, ${ex} ${midY}, ${ex} ${ey}`);
     } else {
-      const yGap = Math.max(26, Math.abs(endY - startY));
-      const bend = Math.min(isMobile() ? 86 : 96, Math.round(yGap * 0.44));
-      const c1x = startX;
-      const c1y = startY + bend;
-      const c2x = endX;
-      const c2y = endY - bend;
-      curve.setAttribute('d', `M ${startX} ${startY} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${endX} ${endY}`);
+      const busY = Math.round(Math.min(ey - 14, Math.max(from.y + labelBottom + 12, (from.y + labelBottom + ey) / 2)));
+      const dx = ex - sx;
+      if (Math.abs(dx) < 2) {
+        path.setAttribute('d', `M ${sx} ${sy} L ${ex} ${ey}`);
+      } else {
+        const dir = Math.sign(dx);
+        const r = Math.min(10, Math.abs(dx) / 2, (ey - busY) / 2);
+        path.setAttribute('d', `M ${sx} ${sy} V ${busY - r} Q ${sx} ${busY} ${sx + dir * r} ${busY} H ${ex - dir * r} Q ${ex} ${busY} ${ex} ${busY + r} V ${ey}`);
+      }
     }
-    curve.setAttribute('class', 'graph-link');
-    curve.setAttribute('stroke', '#6ca4ff');
-    curve.setAttribute('stroke-width', isMobile() ? '3' : '2');
-    curve.setAttribute('stroke-opacity', isMobile() ? '0.92' : '0.78');
-    curve.setAttribute('fill', 'none');
-    curve.setAttribute('stroke-linecap', 'round');
-    links.appendChild(curve);
+    path.setAttribute('class', 'graph-link graph-link-tree');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    treeLayer.appendChild(path);
+    registerEdge(path, sourceId, targetId);
+  });
+
+  extraEdges.forEach(({ sourceId, targetId }) => {
+    const from = positions.get(sourceId);
+    const to = positions.get(targetId);
+    if (!from || !to) return;
+    const path = document.createElementNS(svgNS, 'path');
+    const dy = to.y - from.y;
+    if (Math.abs(dy) < 28) {
+      // Same row: arc above the row so the line does not run through labels.
+      const lift = Math.min(160, 50 + Math.abs(to.x - from.x) * 0.12);
+      const topY = Math.min(from.y, to.y) - lift;
+      path.setAttribute('d', `M ${from.x} ${from.y} C ${from.x} ${topY}, ${to.x} ${topY}, ${to.x} ${to.y}`);
+    } else {
+      const bend = Math.min(120, Math.abs(dy) * 0.5) * Math.sign(dy);
+      path.setAttribute('d', `M ${from.x} ${from.y} C ${from.x} ${from.y + bend}, ${to.x} ${to.y - bend}, ${to.x} ${to.y}`);
+    }
+    path.setAttribute('class', 'graph-link graph-link-extra');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke-linecap', 'round');
+    extraLayer.appendChild(path);
+    registerEdge(path, sourceId, targetId);
+  });
+
+  if (extraEdges.length) {
+    const legend = document.createElement('div');
+    legend.className = 'graph-legend';
+    legend.innerHTML = `<span><i class="graph-legend-line"></i><b class="lg-long">Uplink / hosted on</b><b class="lg-short">Uplink</b></span><span><i class="graph-legend-line is-extra"></i><b class="lg-long">${extraEdges.length} more ${extraEdges.length === 1 ? 'connection' : 'connections'}: ${isMobile() ? 'tap' : 'hover'} a node</b><b class="lg-short">+${extraEdges.length}: tap a node</b></span>`;
+    wrap.appendChild(legend);
+  }
+
+  const nodeEls = new Map();
+  let focusedId = '';
+  function focusNode(itemId) {
+    if (focusedId === itemId) return;
+    clearFocus();
+    if (!itemId) return;
+    focusedId = itemId;
+    wrap.classList.add('graph-has-focus');
+    const related = neighbours.get(itemId) || new Set();
+    nodeEls.forEach((els, id) => {
+      const state = id === itemId ? 'is-focus' : (related.has(id) ? 'is-related' : '');
+      if (state) els.forEach((el) => el.classList.add(state));
+    });
+    (edgeEls.get(itemId) || []).forEach((el) => el.classList.add('is-related'));
+  }
+  function clearFocus() {
+    if (!focusedId) return;
+    focusedId = '';
+    wrap.classList.remove('graph-has-focus');
+    wrap.querySelectorAll('.is-focus, .is-related').forEach((el) => el.classList.remove('is-focus', 'is-related'));
+  }
+  wrap.addEventListener('click', (event) => {
+    if (!event.target.closest('.graph-node, .graph-info-panel')) clearFocus();
   });
 
   canvas.appendChild(links);
@@ -5949,18 +6191,22 @@ function buildGraphView() {
     label.style.left = `${pos.x}px`;
     label.style.top = `${pos.y}px`;
 
+    nodeEls.set(item.id, [node, label]);
     node.addEventListener('mouseenter', (event) => {
+      if (!isMobile()) focusNode(item.id);
       hoverTip.textContent = 'Edit';
       hoverTip.classList.remove('hidden');
       positionGraphTooltip(event, hoverTip, wrap);
     });
     node.addEventListener('mousemove', (event) => positionGraphTooltip(event, hoverTip, wrap));
     node.addEventListener('mouseleave', () => {
+      if (!isMobile()) clearFocus();
       hoverTip.classList.add('hidden');
       hoverTip.textContent = '';
     });
     node.addEventListener('click', () => {
       if (isMobile()) {
+        focusNode(item.id);
         tip.innerHTML = graphInfoHtml(item);
         const editBtn = tip.querySelector('[data-graph-edit-id]');
         if (editBtn) editBtn.addEventListener('click', (event) => {
@@ -6127,12 +6373,9 @@ function enableGraphPanZoom(wrap, canvas, width, height, bounds) {
     const isVerticalMobileGraph = mobileGraph && canvas.dataset.mobileGraphLayout === 'vertical';
     const isLayeredMobileGraph = mobileGraph && canvas.dataset.mobileGraphLayout === 'layered';
     const isCompactMobileGraph = mobileGraph && canvas.dataset.mobileGraphLayout === 'compact';
-    const focusW = mobileGraph
-      ? Math.max(1, bounds.maxX - bounds.minX)
-      : Math.max(1, (bounds.focusMaxX || bounds.maxX) - (bounds.focusMinX || bounds.minX));
-    const focusH = mobileGraph
-      ? Math.max(1, bounds.maxY - bounds.minY)
-      : Math.max(1, (bounds.focusMaxY || bounds.maxY) - (bounds.focusMinY || bounds.minY));
+    // Default view: the whole graph, centred in the canvas.
+    const focusW = Math.max(1, bounds.maxX - bounds.minX);
+    const focusH = Math.max(1, bounds.maxY - bounds.minY);
     const fitPadding = mobileGraph ? 34 : 64;
 
     const fitScaleX = (viewportW - fitPadding * 2) / focusW;
@@ -6149,10 +6392,12 @@ function enableGraphPanZoom(wrap, canvas, width, height, bounds) {
     }
 
     if (isLayeredMobileGraph) {
-      scale = 0.62;
-      const focusX = Number.isFinite(bounds.focusCenterX) ? bounds.focusCenterX : (bounds.minX + bounds.maxX) / 2;
-      panX = viewportW / 2 - focusX * scale;
-      panY = 24 - bounds.minY * scale;
+      scale = Math.max(0.3, Math.min(0.62, fitScaleX, fitScaleY));
+      panX = viewportW / 2 - ((bounds.minX + bounds.maxX) / 2) * scale;
+      const graphH = focusH * scale;
+      panY = graphH <= viewportH - fitPadding * 2
+        ? viewportH / 2 - ((bounds.minY + bounds.maxY) / 2) * scale
+        : 24 - bounds.minY * scale;
       applyTransform();
       return;
     }
@@ -6165,14 +6410,12 @@ function enableGraphPanZoom(wrap, canvas, width, height, bounds) {
       return;
     }
 
-    scale = Math.max(minGraphScale, Math.min(mobileGraph ? 0.72 : 1, fitScaleX, fitScaleY));
+    // Show the whole graph when it fits at a readable size; very wide homelabs
+    // stay readable (min 0.45) and are centred on the middle of the graph.
+    scale = Math.max(mobileGraph ? minGraphScale : 0.45, Math.min(mobileGraph ? 0.72 : 1, fitScaleX, fitScaleY));
 
-    const focusCenterX = mobileGraph
-      ? (bounds.minX + bounds.maxX) / 2
-      : (Number.isFinite(bounds.focusCenterX) ? bounds.focusCenterX : (bounds.minX + bounds.maxX) / 2);
-    const focusCenterY = mobileGraph
-      ? (bounds.minY + bounds.maxY) / 2
-      : (Number.isFinite(bounds.focusCenterY) ? bounds.focusCenterY : (bounds.minY + bounds.maxY) / 2);
+    const focusCenterX = (bounds.minX + bounds.maxX) / 2;
+    const focusCenterY = (bounds.minY + bounds.maxY) / 2;
 
     panX = viewportW / 2 - focusCenterX * scale;
     panY = viewportH / 2 - focusCenterY * scale;
@@ -6940,13 +7183,13 @@ const presetThemes = [
   { id: 'light',    name: 'Light',    dark: false, sw: ['#f5f1e7', '#2e2f36', '#b8d9ff', '#b8efca', '#f4d371'] },
   { id: 'ocean',    name: 'Ocean',    dark: false, sw: ['#eef6fa', '#1d4456', '#bfe2f5', '#b4ecd9', '#ffd36b'] },
   { id: 'forest',   name: 'Forest',   dark: false, sw: ['#f2f7ec', '#2d4429', '#cfe6d4', '#c2eabf', '#f2cf65'] },
-  { id: 'rose',     name: 'Rose',     dark: false, sw: ['#fbf0f3', '#4a2535', '#f2cdd9', '#d8ecd0', '#f6cf7d'] },
-  { id: 'solar',    name: 'Solar',    dark: false, sw: ['#fbf3e1', '#4a3a20', '#ffe2b3', '#d8e8b0', '#f3c441'] },
-  { id: 'dark',     name: 'Dark',     dark: true,  sw: ['#231d30', '#5c4d7a', '#352c4a', '#356f71', '#e8b4d8'] },
-  { id: 'midnight', name: 'Midnight', dark: true,  sw: ['#14253c', '#34557d', '#1f3a5c', '#1d5258', '#6cb6e8'] },
-  { id: 'carbon',   name: 'Carbon',   dark: true,  sw: ['#1e2125', '#444b54', '#283540', '#2a3a32', '#e0c060'] },
-  { id: 'nord',     name: 'Nord',     dark: true,  sw: ['#3b4252', '#5a6478', '#3e4a5e', '#3b4a44', '#ebcb8b'] },
-  { id: 'grape',    name: 'Matrix',   dark: true,  sw: ['#000000', '#00ff66', '#07120a', '#0f4d24', '#39ff14'] },
+  { id: 'rose',     name: 'Rose',     dark: false, sw: ['#fbf0f3', '#4a2535', '#f6d3de', '#ecd9e8', '#f6cf7d'] },
+  { id: 'solar',    name: 'Solar',    dark: false, sw: ['#fbf3e1', '#4a3a20', '#ffe0b0', '#efe3b0', '#f3c441'] },
+  { id: 'dark',     name: 'Dark',     dark: true,  sw: ['#231d30', '#5c4d7a', '#41365e', '#2f4f4c', '#e8b4d8'] },
+  { id: 'midnight', name: 'Crimson',  dark: true,  sw: ['#19191c', '#4a4a52', '#3a2529', '#24342b', '#ef5a5f'] },
+  { id: 'carbon',   name: 'Carbon',   dark: true,  sw: ['#1e2125', '#444b54', '#2a3a4c', '#2c4136', '#e0c060'] },
+  { id: 'nord',     name: 'Nord',     dark: true,  sw: ['#3b4252', '#5a6478', '#4c5d75', '#4a5d52', '#ebcb8b'] },
+  { id: 'grape',    name: 'Matrix',   dark: true,  sw: ['#0f1511', '#3a8455', '#1d3a27', '#1a3d26', '#5ccf86'] },
 ];
 
 function defaultThemeVars() {
@@ -7487,6 +7730,7 @@ document.querySelectorAll('[data-sheet-close]').forEach(btn => {
 if (navTree) navTree.addEventListener('click', () => {
   showMobileView('mobile-tree');
   setActiveMobileNav('nav-more');
+  treeViewMode = 'graph';
   renderMobileTree();
 });
 
@@ -9826,3 +10070,67 @@ updateRackSelectedComponentUI();
 // Theme initialization moved after definitions
 try { initTheme();
 initCommandSnippetPanel(); } catch(e){ console.error(e); }
+
+/* ================================================================
+   BROWSER EXTENSION (Labby Companion)
+   The ZIP is built into the Docker image under /downloads together with
+   labby-companion.json (version + file name), see Dockerfile.
+   ================================================================ */
+(() => {
+  const dialog = document.getElementById('browser-extension-dialog');
+  if (!dialog) return;
+  const download = document.getElementById('browser-ext-download');
+  const versionEl = document.getElementById('browser-ext-version');
+  const urlEl = document.getElementById('browser-ext-url');
+  let returnToConfig = false;
+
+  async function loadExtensionInfo() {
+    try {
+      const res = await fetch('downloads/labby-companion.json', { cache: 'no-store' });
+      const info = await res.json();
+      if (!info || !info.file) throw new Error('missing');
+      download.href = `downloads/${encodeURIComponent(info.file)}`;
+      download.setAttribute('download', info.file);
+      download.classList.remove('is-disabled');
+      download.removeAttribute('aria-disabled');
+      versionEl.textContent = `Labby Companion ${info.version}`;
+    } catch {
+      download.removeAttribute('href');
+      download.classList.add('is-disabled');
+      download.setAttribute('aria-disabled', 'true');
+      versionEl.textContent = 'The download is part of the Labby Docker image and is not available in this build.';
+    }
+  }
+
+  function openBrowserExtension(options = {}) {
+    returnToConfig = !!options.returnToConfig && !isMobile();
+    urlEl.textContent = location.origin;
+    urlEl.dataset.copy = location.origin;
+    if (!isMobile() && configDialog?.open) configDialog.close();
+    if (!dialog.open) dialog.showModal();
+    loadExtensionInfo();
+  }
+
+  dialog.addEventListener('close', () => {
+    if (returnToConfig && configDialog && !configDialog.open) configDialog.showModal();
+    returnToConfig = false;
+  });
+
+  document.getElementById('browser-extension-btn')?.addEventListener('click', () => openBrowserExtension({ returnToConfig: true }));
+  document.getElementById('browser-extension-btn-mobile')?.addEventListener('click', () => openBrowserExtension());
+  document.getElementById('browser-extension-close')?.addEventListener('click', () => dialog.close());
+  document.getElementById('browser-ext-api-keys')?.addEventListener('click', () => {
+    returnToConfig = false;
+    dialog.close();
+    openAgentApiDialog({ returnToConfig: true });
+  });
+  download?.addEventListener('click', (event) => {
+    if (download.classList.contains('is-disabled')) event.preventDefault();
+  });
+  dialog.querySelectorAll('.browser-ext-copy').forEach((code) => {
+    code.addEventListener('click', async () => {
+      const text = code.dataset.copy || code.textContent;
+      try { await navigator.clipboard.writeText(text); showToast(`Copied ${text}`); } catch { showToast('Copy failed', 'error'); }
+    });
+  });
+})();

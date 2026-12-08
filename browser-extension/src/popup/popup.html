@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Labby</title>
+  <link rel="stylesheet" href="../ui/labby.css" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="lb-shell">
+    <header class="lb-head">
+      <button class="lb-logo-btn" id="open-labby" type="button" title="Open Labby" aria-label="Open Labby">
+        <img class="lb-logo" src="../../icons/icon48.png" alt="" width="32" height="32" />
+      </button>
+      <div class="lb-title">
+        <span class="lb-conn" id="conn">…</span>
+      </div>
+      <button class="lb-icon-btn" id="refresh" type="button" title="Reload inventory" aria-label="Reload inventory">↻</button>
+      <button class="lb-icon-btn" id="settings" type="button" title="Settings" aria-label="Settings">⚙</button>
+    </header>
+    <nav class="lb-tabs" id="tabs" aria-label="Modules"></nav>
+    <main class="lb-body lb-scroll" id="body"></main>
+  </div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
