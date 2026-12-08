@@ -159,19 +159,43 @@ const cliCommandEdit = document.getElementById('cli-command-edit');
   const shell = document.querySelector('.cli-shell-desktop');
   if (!toggle || !shell) return;
   const key = 'labby-cli-commands-collapsed';
-  const apply = (collapsed) => {
-    shell.classList.toggle('commands-collapsed', collapsed);
+  const FADE_MS = 150;
+  const RESIZE_MS = 320;
+  let timers = [];
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+  const label = (collapsed) => {
     toggle.setAttribute('aria-expanded', String(!collapsed));
     const text = collapsed ? 'Expand commands' : 'Collapse commands';
     toggle.title = text;
     toggle.setAttribute('aria-label', text);
   };
+  const apply = (collapsed, animate) => {
+    timers.forEach(clearTimeout);
+    timers = [];
+    label(collapsed);
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!animate || reduce) {
+      shell.classList.remove('commands-fading');
+      shell.classList.toggle('commands-collapsed', collapsed);
+      return;
+    }
+    shell.classList.add('commands-fading');
+    if (collapsed) {
+      // Fade the list out first, then slide the panel into the slim rail.
+      later(() => shell.classList.add('commands-collapsed'), FADE_MS);
+      later(() => shell.classList.remove('commands-fading'), FADE_MS + RESIZE_MS);
+    } else {
+      // Widen the panel first, then fade the list back in.
+      shell.classList.remove('commands-collapsed');
+      later(() => shell.classList.remove('commands-fading'), RESIZE_MS);
+    }
+  };
   let collapsed = false;
   try { collapsed = localStorage.getItem(key) === '1'; } catch {}
-  apply(collapsed);
+  apply(collapsed, false);
   const flip = () => {
     collapsed = !collapsed;
-    apply(collapsed);
+    apply(collapsed, true);
     try { localStorage.setItem(key, collapsed ? '1' : '0'); } catch {}
   };
   toggle.addEventListener('click', flip);
@@ -4118,6 +4142,32 @@ function fitCliXterm(term, terminalEl) {
   }
 }
 
+// Terminal colours: dark background and white text in every theme; the cursor
+// and selection use the active theme's accent colour.
+function cliAccentColor() {
+  const value = getComputedStyle(document.documentElement).getPropertyValue('--yellow').trim();
+  return value || '#f4d371';
+}
+
+function cliXtermTheme() {
+  const accent = cliAccentColor();
+  return {
+    background: '#05070a',
+    foreground: '#ffffff',
+    cursor: accent,
+    cursorAccent: '#05070a',
+    selectionBackground: /^#[0-9a-f]{6}$/i.test(accent) ? `${accent}88` : accent,
+  };
+}
+
+function refreshCliXtermThemes() {
+  try {
+    cliXtermInstances.forEach((term) => {
+      try { term.options.theme = cliXtermTheme(); } catch {}
+    });
+  } catch {}
+}
+
 function getCliXterm(terminalEl) {
   if (!terminalEl || !cliXtermAvailable()) return null;
   if (cliXtermInstances.has(terminalEl)) return cliXtermInstances.get(terminalEl);
@@ -4134,12 +4184,7 @@ function getCliXterm(terminalEl) {
       fontSize: cliTerminalFontSize(),
       fontWeight: 700,
       lineHeight: 1.25,
-      theme: {
-        background: '#05070a',
-        foreground: '#ffffff',
-        cursor: '#f4d371',
-        selectionBackground: '#f4d37188',
-      },
+      theme: cliXtermTheme(),
     });
     if (window.FitAddon?.FitAddon) {
       try {
@@ -7574,6 +7619,7 @@ function setTheme(theme) {
   if (isDarkTheme(theme)) document.documentElement.setAttribute('data-dark', '');
   else document.documentElement.removeAttribute('data-dark');
   localStorage.setItem(themeKey, theme);
+  if (typeof refreshCliXtermThemes === 'function') refreshCliXtermThemes();
 }
 
 function themePreviewColors(theme) {
