@@ -797,18 +797,14 @@ select:not([multiple]):not([size]) {
   --graph-extra: var(--yellow);
 }
 
-/* IP Address View: rows react to the pointer (theme accent tint + lifted edge). */
+/* IP Address View: rows react to the pointer with a light accent tint and an
+   accent border of the same width on every side (no shift, no side stripe). */
 .ip-row {
-  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 .ip-row:hover {
   background: color-mix(in srgb, var(--yellow) 16%, var(--panel));
   border-color: color-mix(in srgb, var(--yellow) 65%, var(--line));
-  transform: translateX(3px);
-  box-shadow: -3px 0 0 var(--yellow);
-}
-@media (hover: none) {
-  .ip-row:hover { transform: none; box-shadow: none; }
 }
 
 /* ── Buttons v2: one colour system for every theme (light + dark) ──────────
