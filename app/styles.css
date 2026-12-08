@@ -10547,3 +10547,25 @@ textarea:focus-visible {
 @media (max-width: 1100px) {
   body { padding-bottom: 0 !important; }
 }
+
+/* Mobile / narrow windows: the Tree and IP lists scroll by touch or wheel
+   without showing a scrollbar. */
+@media (max-width: 1100px) {
+  .lt-view .lt-body,
+  #tree-dialog .tree-content,
+  #ip-dialog #ip-content,
+  #mobile-ip .mobile-view-body,
+  #ip-content-mobile {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none;
+  }
+  .lt-view .lt-body::-webkit-scrollbar,
+  #tree-dialog .tree-content::-webkit-scrollbar,
+  #ip-dialog #ip-content::-webkit-scrollbar,
+  #mobile-ip .mobile-view-body::-webkit-scrollbar,
+  #ip-content-mobile::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+}
