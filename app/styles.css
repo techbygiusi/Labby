@@ -10531,3 +10531,10 @@ textarea:focus-visible {
 .mobile-cli-shell .cli-input-row textarea::placeholder {
   color: rgba(255, 255, 255, 0.5) !important;
 }
+
+/* Mobile / narrow windows: only the content panel scrolls. The body keeps no extra
+   bottom padding (the panel already reserves room for the bottom nav), so the page
+   itself never gets a second scrollbar. */
+@media (max-width: 1100px) {
+  body { padding-bottom: 0 !important; }
+}

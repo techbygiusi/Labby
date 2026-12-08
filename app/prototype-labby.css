@@ -841,3 +841,22 @@ select:not([multiple]):not([size]) {
   color: var(--btn-primary-fg) !important;
   border-color: var(--btn-primary-border) !important;
 }
+
+/* Tree view: long names shorten with an ellipsis inside their row instead of
+   pushing the row wider, so the list never scrolls sideways (mobile and narrow windows). */
+.lt-view .lt-body { overflow-x: hidden; }
+.lt-main > .lt-name,
+.lt-main > .lt-type { max-width: 100%; }
+@media (max-width: 760px) {
+  .lt-main { align-items: stretch; }
+}
+
+/* Topology Explorer on mobile: title and Graph/Tree switch share one row. */
+@media (max-width: 1100px) {
+  #tree-dialog .tree-head {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    align-items: center !important;
+  }
+  #tree-dialog .tree-head > .prototype-dialog-title { min-width: 0; }
+  #tree-dialog .tree-head > .tree-head-actions { width: auto !important; justify-self: end; }
+}
