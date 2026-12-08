@@ -24,9 +24,9 @@
     <link rel="icon" type="image/svg+xml" href="images/logo.svg" />
     <link rel="apple-touch-icon" href="images/logo.svg" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/xterm/5.5.0/xterm.min.css" />
-    <link rel="stylesheet" href="styles.css" />
-    <link rel="stylesheet" href="prototype.css" />
-    <link rel="stylesheet" href="prototype-labby.css?v=1.0.14-mobile-scroll" />
+    <link rel="stylesheet" href="styles.css?v=1.0.15-ui-fix5" />
+    <link rel="stylesheet" href="prototype.css?v=1.0.15-css-cleanup" />
+    <link rel="stylesheet" href="prototype-labby.css?v=1.0.15-btn-system2" />
     <link rel="stylesheet" href="demo.css" />
   </head>
   <body>
@@ -327,7 +327,7 @@
 
     <div class="bottom-actions">
       <button id="ip-toggle" class="ip-toggle" type="button">🌐 IP View</button>
-      <button id="tree-toggle" class="tree-toggle" type="button">🕸️ Topology</button>
+      <button id="tree-toggle" class="tree-toggle" type="button"><svg class="toggle-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M12 5 5 19M12 5l7 14M5 19h14" fill="none" stroke="var(--line)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="5" r="3" fill="var(--type-hardware)" stroke="var(--line)" stroke-width="2"/><circle cx="5" cy="19" r="3" fill="var(--type-network)" stroke="var(--line)" stroke-width="2"/><circle cx="19" cy="19" r="3" fill="var(--type-app)" stroke="var(--line)" stroke-width="2"/></svg>Topology</button>
       <button id="rack-toggle" class="rack-toggle" type="button">🗄️ Rack View</button>
     </div>
 
@@ -359,7 +359,7 @@
       <section class="mobile-sheet-panel" role="dialog" aria-modal="true" aria-label="More">
         <button class="sheet-handle" type="button" data-sheet-close="mobile-more-sheet" aria-label="Close More menu"></button>
         <div class="more-grid">
-          <button class="more-item" id="nav-tree" type="button"><span>🌳</span><strong>Tree</strong></button>
+          <button class="more-item" id="nav-tree" type="button"><span><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M12 5 5 19M12 5l7 14M5 19h14" fill="none" stroke="var(--line)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="5" r="3" fill="var(--type-hardware)" stroke="var(--line)" stroke-width="2"/><circle cx="5" cy="19" r="3" fill="var(--type-network)" stroke="var(--line)" stroke-width="2"/><circle cx="19" cy="19" r="3" fill="var(--type-app)" stroke="var(--line)" stroke-width="2"/></svg></span><strong>Topology</strong></button>
           <button class="more-item" id="nav-config" type="button"><span>⚙️</span><strong>Config</strong></button>
           <button class="more-item" id="nav-theme" type="button"><span>🎨</span><strong>Themes</strong></button>
         </div>
@@ -395,8 +395,8 @@
       <div class="mobile-view-head">
         <h2>Topology</h2>
         <div class="view-switch" role="tablist">
-          <button id="mobile-tree-mode-tree" class="icon-btn active" type="button">Tree</button>
-          <button id="mobile-tree-mode-graph" class="icon-btn" type="button">Graph</button>
+          <button id="mobile-tree-mode-graph" class="icon-btn active" type="button">Graph</button>
+          <button id="mobile-tree-mode-tree" class="icon-btn" type="button">Tree</button>
         </div>
       </div>
       <div class="mobile-view-body" id="mobile-tree-content"></div>
@@ -411,7 +411,7 @@
       </div>
       <div class="mobile-view-body mobile-config-menu">
         <div class="config-menu-grid">
-          <p class="note config-intro">Backup or move your full homelab map.</p>
+          <div class="config-section-title">Data</div>
           <div class="config-menu-row config-menu-row-two">
             <button id="export-btn-mobile" class="button secondary" type="button">Export Config</button>
             <label class="button secondary file-label">
@@ -422,14 +422,19 @@
           <button id="backup-config-btn-mobile" class="button secondary config-wide-action" type="button">Backup Config</button>
           <button id="clear-all-mobile" class="button danger config-wide-action" type="button">Clear All</button>
           <button id="seed-demo-mobile" class="button secondary config-wide-action" type="button">Load Demo</button>
-          <div class="config-section-title">Customization</div>
+          <div class="config-section-title">Appearance</div>
+          <button id="theme-btn-mobile" class="button secondary config-wide-action" type="button">🎨 Themes</button>
+
+          <div class="config-section-title">Integrations</div>
           <div class="config-menu-row config-menu-row-two">
-            <button id="theme-btn-mobile" class="button secondary" type="button">🎨 Themes</button>
             <button id="agent-api-btn-mobile" class="button secondary" type="button">🤖 API Keys</button>
+            <button id="browser-extension-btn-mobile" class="button secondary" type="button">🧩 Browser Extension</button>
+          </div>
+
+          <div class="config-section-title">Help</div>
+          <button id="show-tutorial-btn-mobile" class="button secondary config-wide-action" type="button">📖 Tutorial</button>
+          <p class="app-version" aria-label="Labby version">Labby 1.0.15</p>
         </div>
-        <button id="show-tutorial-btn-mobile" class="button secondary config-wide-action" type="button">📖 Tutorial</button>
-        <p class="app-version" aria-label="Labby version">Labby 1.0.14</p>
-      </div>
       </div>
       <div class="mobile-view-footer">
         <button class="button secondary" id="mobile-config-close">← Back to Topology</button>
@@ -486,8 +491,14 @@
         </div>
         <aside class="cli-command-panel" aria-label="Saved commands">
           <div class="cli-command-head">
-            <h3>Commands</h3>
-            <p>Reusable commands for every CLI session.</p>
+            <div class="cli-command-head-text">
+              <h3>Commands</h3>
+              <p>Reusable commands for every CLI session.</p>
+            </div>
+            <button id="cli-command-toggle" class="cli-command-toggle" type="button" aria-expanded="true" aria-controls="cli-command-list" title="Collapse commands" aria-label="Collapse commands">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <span class="cli-command-rail-label" aria-hidden="true">Commands</span>
           </div>
           <input id="cli-command-search" class="cli-command-search" type="search" placeholder="Search commands..." autocomplete="off" />
           <div id="cli-command-list" class="cli-command-list" role="list"></div>
@@ -565,8 +576,8 @@
         <div class="prototype-dialog-title"><span>Topology Explorer</span></div>
         <div class="tree-head-actions">
           <div class="view-switch" role="tablist" aria-label="Tree view mode">
-            <button id="tree-mode-tree" class="icon-btn active" type="button">Tree</button>
-            <button id="tree-mode-graph" class="icon-btn" type="button">Graph</button>
+            <button id="tree-mode-graph" class="icon-btn active" type="button">Graph</button>
+            <button id="tree-mode-tree" class="icon-btn" type="button">Tree</button>
           </div>
         </div>
       </div>
@@ -581,7 +592,7 @@
         <h3>Config</h3>
       </div>
       <div class="config-menu-grid">
-        <p class="note config-intro">Backup or move your full homelab map.</p>
+        <div class="config-section-title">Data</div>
         <div class="config-menu-row config-menu-row-two">
           <button id="export-btn" class="button secondary" type="button">Export Config</button>
           <label class="button secondary file-label">
@@ -593,16 +604,54 @@
         <button id="clear-all" class="button danger config-wide-action" type="button">Clear All</button>
         <button id="seed-demo" class="button secondary config-wide-action" type="button">Load Demo</button>
 
-        <div class="config-section-title">Customization</div>
+        <div class="config-section-title">Appearance</div>
+        <button id="theme-btn" class="button secondary config-wide-action" type="button">Themes</button>
+
+        <div class="config-section-title">Integrations</div>
         <div class="config-menu-row config-menu-row-two">
-          <button id="theme-btn" class="button secondary" type="button">Themes</button>
           <button id="agent-api-btn" class="button secondary" type="button">API Keys</button>
+          <button id="browser-extension-btn" class="button secondary" type="button">Browser Extension</button>
         </div>
+
+        <div class="config-section-title">Help</div>
         <button id="show-tutorial-btn" class="button secondary config-wide-action" type="button">Tutorial</button>
-        <p class="app-version" aria-label="Labby version">Labby 1.0.14</p>
+        <p class="app-version" aria-label="Labby version">Labby 1.0.15</p>
       </div>
       <div class="dialog-footer">
         <button class="button secondary" onclick="document.getElementById('config-dialog').close()">✕ Close</button>
+      </div>
+    </dialog>
+
+
+    <dialog id="browser-extension-dialog" class="tree-dialog browser-extension-dialog mobile-fullscreen-dialog" aria-labelledby="browser-extension-title">
+      <div class="tree-head">
+        <h3 id="browser-extension-title">🧩 Browser Extension</h3>
+      </div>
+      <div class="browser-ext-body">
+        <div class="browser-ext-hero">
+          <img src="labby-unraid-icon.png" alt="" width="72" height="72" />
+          <div>
+            <strong>Labby Companion</strong>
+            <p>IP search, free addresses and your stored credentials right in the browser toolbar. Works in Chrome, Edge, Brave, Vivaldi and other Chromium browsers.</p>
+          </div>
+        </div>
+        <a id="browser-ext-download" class="button browser-ext-download" href="downloads/labby-companion.json" download>Download ZIP</a>
+        <div class="config-section-title">Install</div>
+        <ol class="browser-ext-steps">
+          <li><b>Unpack the ZIP</b> into a folder that stays, e.g. <code>Documents\Labby Companion</code>.</li>
+          <li>Open <code class="browser-ext-copy" data-copy="chrome://extensions" title="Click to copy">chrome://extensions</code> (Edge: <code class="browser-ext-copy" data-copy="edge://extensions" title="Click to copy">edge://extensions</code>) and turn on <b>Developer mode</b>.</li>
+          <li>Click <b>Load unpacked</b> and choose the folder.</li>
+          <li>Create a key under <b>Config › API Keys</b> with <code>inventory:read</code>. Optional: <code>ping:run</code> for ping, <code>credentials:read</code> for the password safe, plus <code>inventory:write</code> and <code>credentials:write</code> to edit credentials.</li>
+          <li>In the extension settings enter this Labby URL <code class="browser-ext-copy" id="browser-ext-url" title="Click to copy"></code> and the key, then click <b>Save &amp; test</b>.</li>
+        </ol>
+        <button id="browser-ext-api-keys" class="button secondary config-wide-action" type="button">Open API Keys</button>
+
+        <div class="config-section-title">Update</div>
+        <p class="browser-ext-note">Download the new ZIP, unpack it over the same folder and click <b>Reload extension</b> in the extension settings. Your URL and key stay.</p>
+        <p class="browser-ext-version app-version" id="browser-ext-version"></p>
+      </div>
+      <div class="dialog-footer">
+        <button id="browser-extension-close" class="button secondary" type="button">✕ Close</button>
       </div>
     </dialog>
 
@@ -803,7 +852,7 @@
     <script>window.DEMO_INTERACTIVE_SECURITY_DISABLED = true;</script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xterm/5.5.0/xterm.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
-    <script src="script.js"></script>
-    <script src="prototype.js?v=1.0.14-topology-label-fix"></script>
+    <script src="script.js?v=1.0.15-graph-empty"></script>
+    <script src="prototype.js?v=1.0.15-graph-fit"></script>
   </body>
 </html>

@@ -910,6 +910,7 @@
             <a class="wiki-nav-link" href="#" data-page="themes">Themes</a>
             <a class="wiki-nav-link" href="#" data-page="console">CLI Console</a>
             <a class="wiki-nav-link" href="#" data-page="agentapi">Agent API</a>
+            <a class="wiki-nav-link" href="#" data-page="browserextension">Browser Extension</a>
           </div>
           <div class="wiki-nav-group">
             <p class="wiki-nav-heading">Data</p>
@@ -1201,6 +1202,8 @@ Browser → /api → Backend → /data</pre>
       </div>
       <h2>Theme Selector</h2>
       <p>Use the Theme Selector to pick an existing theme, including light, dark and colored variants.</p>
+      <p>Built-in themes: Light, Ocean, Forest, Rose, Solar, Dark, Crimson, Carbon, Nord and Matrix. Crimson replaces the former Midnight theme; if Midnight was selected, Labby switches to Crimson automatically.</p>
+      <p>Every theme brings its own colors for buttons, info cards, scrollbars and the Tree and Graph views, so the whole interface follows the selected theme.</p>
       <h2>Theme Customization</h2>
       <p>Use Theme Customization to adjust interface colors and resource type colors. Custom themes are included in config export and restored during import.</p>
       <h2>Desktop and mobile</h2>
@@ -1224,6 +1227,8 @@ Browser → /api → Backend → /data</pre>
         <li><strong>Ctrl+L</strong>: clear the output</li>
         <li><strong>Tab</strong>: complete commands into the input field</li>
       </ul>
+      <h2>Collapsible command panel</h2>
+      <p>On desktop, the saved commands panel next to the terminal can be collapsed to a slim strip and expanded again. Labby remembers the choice.</p>
       <h2>Sudo password</h2>
       <p>The <strong>Paste sudo pw</strong> button sends the saved password of the current resource to the active SSH session. The password is not written to command history.</p>
       <h2>Full-screen tools</h2>
@@ -1241,6 +1246,29 @@ Browser → /api → Backend → /data</pre>
       <p>Grant only the scopes an agent actually needs. Keep expiry dates short and remove old keys.</p>
       <h2>Export</h2>
       <p>API key records are part of the encrypted secrets bundle in the config export.</p>
+      <h2>Scopes in the inventory</h2>
+      <p><code>GET /api/agent/inventory</code> also returns the calling key's own <code>scopes</code>, so clients such as the browser extension can hide actions the key may not use.</p>
+    `},
+    browserextension:{title:'🧩 Browser Extension',content:`
+      <p><strong>Labby Companion</strong> is a browser extension for Chrome, Edge, Brave, Vivaldi and other Chromium browsers. It brings Labby's IP search and credentials into the browser toolbar.</p>
+      <h2>Features</h2>
+      <ul>
+        <li><strong>IP Search</strong>: same search and subnet grouping as IP View, next free addresses per subnet, copy, open and ping</li>
+        <li><strong>Credentials</strong>: password safe over the credentials stored in Labby, shown only when the API key has <code>credentials:read</code>; add, edit and remove need <code>inventory:write</code> and <code>credentials:write</code></li>
+        <li>Follows the active Labby theme, including custom themes</li>
+        <li>Right-click lookup of selected text, <code>labby</code> keyword in the address bar and <code>Alt+Shift+L</code></li>
+      </ul>
+      <h2>Install</h2>
+      <ol>
+        <li>Download the ZIP in Labby under <code>Config → Browser Extension</code> and unpack it.</li>
+        <li>Open <code>chrome://extensions</code> and enable Developer mode.</li>
+        <li>Choose <strong>Load unpacked</strong> and select the unpacked folder.</li>
+        <li>Create an API key in <code>Config → API Keys</code> with the scopes you need, then enter the Labby URL and the key in the extension settings.</li>
+      </ol>
+      <h2>Update</h2>
+      <p>Unpack the new ZIP over the same folder and click <strong>Reload</strong> on the extension card in <code>chrome://extensions</code>.</p>
+      <h2>Security</h2>
+      <p>The extension only uses the scoped Agent API. Credentials are loaded on demand and never stored in the browser.</p>
     `},
     config:{title:'💾 Config, Import & Export',content:`
       <div class="wiki-shot-grid">
@@ -1324,6 +1352,10 @@ Browser → /api → Backend → /data</pre>
         <li>Use HTTPS whenever Labby is not only local.</li>
         <li>Keep Agent API keys short-lived and remove old keys.</li>
       </ul>
+      <h2>Cross-origin access (CORS)</h2>
+      <p>The web app and the API are served from the same origin, so normal use needs no CORS setup. Other websites get no CORS headers and cross-site write requests are refused. The browser extension works without extra settings.</p>
+      <p>To let another origin use the API, for example a separate frontend, list it in the optional <code>CORS_ORIGINS</code> variable, comma-separated with scheme and port:</p>
+      <pre>-e CORS_ORIGINS=https://labby.example.com,http://192.168.1.5:8080</pre>
       <h2>Why it matters</h2>
       <p>Labby may contain IP addresses, infrastructure details, credentials, API key records and SSH access. Treat the instance like an internal admin tool.</p>
     `}
