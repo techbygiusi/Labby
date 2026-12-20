@@ -6,7 +6,7 @@
   <Network>bridge</Network>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Icon>https://www.my-labby.com/images/logo.svg</Icon>
+  <Icon>https://raw.githubusercontent.com/techbygiusi/Labby/main/app/logo.svg</Icon>
   <WebUI>http://[IP]:[PORT:80]</WebUI>
   <Overview>Labby is a self-hosted homelab inventory, topology, rack, IP documentation, SSH console and encrypted backup platform.</Overview>
   <Description>Document hardware, VMs, LXC containers, applications, networks, racks and relationships in one responsive interface. Labby includes Tree, Graph and IP views, browser-based SSH sessions, scoped Agent API keys, encrypted local backups and direct SMB backup destinations.</Description>
