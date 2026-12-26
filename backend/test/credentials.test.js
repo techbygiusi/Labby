@@ -62,7 +62,7 @@ withServer('other read endpoints contain no secrets', async ({ call }) => {
 });
 
 withServer('malformed JSON is not echoed in the answer or the log', async ({ call, log }) => {
-  const res = await call('POST', '/api/data', { raw: '{"password": TEST_PW_9f2c}' });
+  const res = await call('POST', '/api/data', { raw: '[TEST_PW_9f2c]' });
   assert.equal(res.status, 400);
   assert.deepEqual(leaks(res.text + log()), []);
 });
@@ -78,7 +78,8 @@ withServer('agent keys cannot get credentials:read', async ({ call, db }) => {
 });
 
 withServer('POST /api/data cannot change agent keys', async ({ call, db }) => {
-  const before = db().agentKeys;
+  // The removed scope disappears from stored keys on the first save.
+  const before = db().agentKeys.map((key) => ({ ...key, scopes: key.scopes.filter((scope) => scope !== 'credentials:read') }));
   const injected = [{ id: 'evil', name: 'evil', hash: sha256('evil'), scopes: ['*'], enabled: true, expiresAt: '2099-01-01T00:00:00.000Z' }];
   await call('POST', '/api/data', { body: { items: db().items, agentKeys: injected } });
   assert.deepEqual(db().agentKeys, before);

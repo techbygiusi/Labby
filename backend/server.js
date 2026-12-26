@@ -9,6 +9,9 @@
  *  - Never persist one-time API key tokens, only hashes and metadata.
  *  - Agent key records are exported/imported only when encrypted by the client export key.
  *  - Validate scopes before every agent write or ping operation.
+ *  - Credentials are write-only: no response, log or error message may contain
+ *    password, privateKey or keyPassphrase. Send items only through
+ *    redactItemCredentials() and save them only through mergeItemCredentials().
  */
 
 const express = require('express');
@@ -25,6 +28,11 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 
 app.use(express.json({ limit: '10mb' }));
+// The default handler logs and may quote part of the body, which can hold a secret.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  res.status(err.status || 500).json({ error: err.type === 'entity.too.large' ? 'Request is too large.' : 'Invalid request body.' });
+});
 
 // ── CORS ────────────────────────────────────────────────────────────────────
 // The web app is served by the same nginx as the API, so it needs no CORS at
@@ -109,7 +117,7 @@ function readDb() {
       items: Array.isArray(raw.items) ? raw.items : [],
       locations: Array.isArray(raw.locations) ? raw.locations : [],
       racks: Array.isArray(raw.racks) ? raw.racks : [],
-      agentKeys: Array.isArray(raw.agentKeys) ? raw.agentKeys : [],
+      agentKeys: Array.isArray(raw.agentKeys) ? raw.agentKeys.map(withoutRemovedScopes) : [],
       agentStatus: raw.agentStatus && typeof raw.agentStatus === 'object' ? raw.agentStatus : {},
       commandSnippets: Array.isArray(raw.commandSnippets) ? raw.commandSnippets : [],
       customThemes: normalizeCustomThemes(raw.customThemes),
@@ -154,6 +162,14 @@ function isAgentKeyExpired(key) {
   return !!key.expiresAt && Date.parse(key.expiresAt) <= Date.now();
 }
 
+// Labby 1.0.16 removed this scope. Older keys keep working without it.
+const REMOVED_AGENT_SCOPE = 'credentials:read';
+const REMOVED_SCOPE_ERROR = 'The scope credentials:read no longer exists. Stored secrets cannot be read through the API.';
+
+function withoutRemovedScopes(key) {
+  return Array.isArray(key?.scopes) ? { ...key, scopes: key.scopes.filter((scope) => scope !== REMOVED_AGENT_SCOPE) } : key;
+}
+
 function publicAgentKey(key) {
   return {
     id: key.id,
@@ -196,21 +212,90 @@ function agentHasScope(key, scope) {
   return scopes.includes(scope) || scopes.includes('*');
 }
 
-function stripCredentialsFromItems(items) {
-  return (Array.isArray(items) ? items : []).map((item) => {
-    const clone = { ...item };
-    delete clone.credentials;
-    return clone;
+// ── Write-only credentials ─────────────────────────────────────────────────
+// Clients can set, replace and remove secrets but never read them back.
+const CREDENTIAL_SECRETS = [
+  { name: 'password', legacy: null, flag: 'hasPassword', clear: 'clearPassword' },
+  { name: 'privateKey', legacy: 'sshPrivateKey', flag: 'hasPrivateKey', clear: 'clearPrivateKey' },
+  { name: 'keyPassphrase', legacy: 'sshKeyPassphrase', flag: 'hasKeyPassphrase', clear: 'clearKeyPassphrase' },
+];
+
+function credentialSecret(credentials, { name, legacy }) {
+  return String(credentials?.[name] || (legacy && credentials?.[legacy]) || '');
+}
+
+function redactItemCredentials(item) {
+  const credentials = item?.credentials;
+  if (!credentials || typeof credentials !== 'object') return item;
+  // Listed one by one, so a field added later is hidden until it is allowed here.
+  const redacted = {
+    username: String(credentials.username || ''),
+    authMethod: String(credentials.authMethod || credentials.sshAuthMethod || (credentialSecret(credentials, CREDENTIAL_SECRETS[1]) ? 'key' : 'password')),
+    note: String(credentials.note || ''),
+    cli: Boolean(credentials.cli || credentials.accessCli),
+    web: Boolean(credentials.web || credentials.accessWeb),
+  };
+  CREDENTIAL_SECRETS.forEach((secret) => { redacted[secret.flag] = Boolean(credentialSecret(credentials, secret)); });
+  return { ...item, credentials: redacted };
+}
+
+function stripItemCredentials(item) {
+  const { credentials, ...rest } = item || {};
+  return rest;
+}
+
+/** Host part of an address field: no CIDR suffix, no port. */
+function addressHost(value) {
+  const text = String(value || '').trim().replace(/^[a-z]+:\/\//i, '').split('/')[0].trim();
+  const bracketed = text.match(/^\[([^\]]+)\]/);
+  if (bracketed) return bracketed[1].toLowerCase();
+  // More than one colon is a bare IPv6 address, not host:port.
+  return (text.split(':').length === 2 ? text.split(':')[0] : text).toLowerCase();
+}
+
+/** Every address that belongs to an item, primary address first. */
+function itemHosts(item) {
+  const ports = Array.isArray(item?.networkPorts) ? item.networkPorts.map((port) => port?.ip) : [];
+  return [...new Set([item?.ip, item?.ipPort, ...ports].map(addressHost).filter(Boolean))];
+}
+
+/**
+ * Field-wise merge of incoming credentials into the stored ones:
+ *  - missing or empty secret: stored value stays
+ *  - new value: replaces it
+ *  - clearPassword / clearPrivateKey / clearKeyPassphrase = true: removes it
+ *  - credentials: null removes everything
+ */
+function mergeItemCredentials(item, existingItem) {
+  const stored = existingItem?.credentials && typeof existingItem.credentials === 'object' ? existingItem.credentials : null;
+  const incoming = item.credentials;
+  if (incoming === null) return { ...item, credentials: null };
+  if ((!incoming || typeof incoming !== 'object') && !stored) return stripItemCredentials(item);
+
+  const next = { ...(stored || {}) };
+  const change = incoming && typeof incoming === 'object' ? incoming : {};
+  const internal = new Set(['passwordHosts', ...CREDENTIAL_SECRETS.flatMap((s) => [s.name, s.legacy, s.flag, s.clear])]);
+  Object.entries(change).forEach(([key, value]) => {
+    if (!internal.has(key) && value !== undefined && value !== null) next[key] = value;
   });
+  CREDENTIAL_SECRETS.forEach((secret) => {
+    const value = credentialSecret(change, secret) || (change[secret.clear] === true ? '' : credentialSecret(stored, secret));
+    if (secret.legacy) delete next[secret.legacy];
+    next[secret.name] = value;
+  });
+
+  // Remember which addresses the password was saved for, see /api/ssh/start.
+  delete next.passwordHosts;
+  if (credentialSecret(change, CREDENTIAL_SECRETS[0])) next.passwordHosts = itemHosts(item);
+  else if (next.password) next.passwordHosts = Array.isArray(stored?.passwordHosts) ? stored.passwordHosts : itemHosts(existingItem);
+  return { ...item, credentials: next };
 }
 
 function mergeCredentialsFromExisting(nextItems, existingItems) {
-  const existingById = new Map((Array.isArray(existingItems) ? existingItems : []).map((item) => [item.id, item]));
-  return (Array.isArray(nextItems) ? nextItems : []).map((item) => {
-    const existing = existingById.get(item.id);
-    if (existing?.credentials && !item.credentials) return { ...item, credentials: existing.credentials };
-    return item;
-  });
+  const existingById = new Map(existingItems.filter(Boolean).map((item) => [String(item.id), item]));
+  return nextItems
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => mergeItemCredentials(item, existingById.get(String(item.id))));
 }
 
 app.get('/api/agent-keys', (req, res) => {
@@ -224,6 +309,7 @@ app.post('/api/agent-keys', (req, res) => {
   if (!name) return res.status(400).json({ error: 'Name is required.' });
 
   const scopes = Array.isArray(body.scopes) ? body.scopes.map(String) : [];
+  if (scopes.includes(REMOVED_AGENT_SCOPE)) return res.status(400).json({ error: REMOVED_SCOPE_ERROR });
   const rawKey = `labby_${crypto.randomBytes(24).toString('hex')}`;
   const data = readDb();
   const entry = {
@@ -246,6 +332,9 @@ app.patch('/api/agent-keys/:id', (req, res) => {
   const data = readDb();
   const key = data.agentKeys.find((entry) => entry.id === req.params.id);
   if (!key) return res.status(404).json({ error: 'API key not found.' });
+  if (Array.isArray(req.body.scopes) && req.body.scopes.map(String).includes(REMOVED_AGENT_SCOPE)) {
+    return res.status(400).json({ error: REMOVED_SCOPE_ERROR });
+  }
   if (typeof req.body.name === 'string') key.name = req.body.name.trim() || key.name;
   if (Array.isArray(req.body.scopes)) key.scopes = req.body.scopes.map(String);
   if (typeof req.body.expiresAt === 'string') key.expiresAt = normalizeAgentExpiry(req.body.expiresAt);
@@ -264,13 +353,14 @@ app.delete('/api/agent-keys/:id', (req, res) => {
 
 app.get('/api/agent/inventory', requireAgentScope('inventory:read'), (req, res) => {
   const data = readDb();
-  const canReadCredentials = agentHasScope(req.agentKey, 'credentials:read');
+  // Keys that may write credentials see which secrets are set, never the values.
+  const canWriteCredentials = agentHasScope(req.agentKey, 'credentials:write');
   res.json({
-    items: canReadCredentials ? data.items : stripCredentialsFromItems(data.items),
+    items: data.items.map(canWriteCredentials ? redactItemCredentials : stripItemCredentials),
     locations: data.locations,
     racks: data.racks,
     agentStatus: data.agentStatus,
-    credentials: canReadCredentials ? 'included' : 'excluded',
+    credentials: 'excluded',
     // The calling key's own scopes, so clients can hide actions it may not use.
     scopes: Array.isArray(req.agentKey.scopes) ? req.agentKey.scopes : [],
   });
@@ -280,9 +370,8 @@ app.put('/api/agent/inventory', requireAgentScope('inventory:write'), (req, res)
   const body = req.body || {};
   const data = readDb();
   if (Array.isArray(body.items)) {
-    data.items = agentHasScope(req.agentKey, 'credentials:write')
-      ? body.items
-      : mergeCredentialsFromExisting(stripCredentialsFromItems(body.items), data.items);
+    const items = agentHasScope(req.agentKey, 'credentials:write') ? body.items : body.items.map(stripItemCredentials);
+    data.items = mergeCredentialsFromExisting(items, data.items);
   }
   data.locations = Array.isArray(body.locations) ? body.locations : data.locations;
   data.racks = Array.isArray(body.racks) ? body.racks : data.racks;
@@ -476,22 +565,37 @@ function decryptProtectedValue(payload) {
   return JSON.parse(decrypted.toString('utf8'));
 }
 
-function getStoredSmbPassword() {
+function smbServerKey(cfg) {
+  return `${String(cfg.smbServer || '').toLowerCase()}:${cfg.smbPort}`;
+}
+
+function readSmbSecret() {
   try {
-    if (!fs.existsSync(SMB_SECRET_PATH)) return '';
-    const protectedValue = JSON.parse(fs.readFileSync(SMB_SECRET_PATH, 'utf8'));
-    const secret = decryptProtectedValue(protectedValue);
-    return typeof secret?.password === 'string' ? secret.password : '';
+    if (!fs.existsSync(SMB_SECRET_PATH)) return null;
+    const secret = decryptProtectedValue(JSON.parse(fs.readFileSync(SMB_SECRET_PATH, 'utf8')));
+    return typeof secret?.password === 'string' ? secret : null;
   } catch {
-    return '';
+    return null;
   }
 }
 
-function saveSmbPassword(password) {
+/** The stored password, but only for the server it was saved for. */
+function getStoredSmbPassword(cfg) {
+  const secret = readSmbSecret();
+  return secret && secret.server === smbServerKey(cfg) ? secret.password : '';
+}
+
+/** Up to 1.0.15 the password was stored without its server: add the configured one. */
+function bindLegacySmbPassword() {
+  const secret = readSmbSecret();
+  if (secret && !secret.server) saveSmbPassword(secret.password, readDb().backupConfig);
+}
+
+function saveSmbPassword(password, cfg) {
   const value = String(password ?? '');
   if (!value) return;
   if (/[\r\n\0]/.test(value)) throw new Error('The SMB password cannot contain line breaks.');
-  fs.writeFileSync(SMB_SECRET_PATH, JSON.stringify(encryptProtectedValue({ password: value }, 'smb-credentials'), null, 2), { mode: 0o600 });
+  fs.writeFileSync(SMB_SECRET_PATH, JSON.stringify(encryptProtectedValue({ password: value, server: smbServerKey(cfg) }, 'smb-credentials'), null, 2), { mode: 0o600 });
   try { fs.chmodSync(SMB_SECRET_PATH, 0o600); } catch {}
 }
 
@@ -500,14 +604,14 @@ function clearSmbPassword() {
 }
 
 function smbPasswordConfigured(cfg, passwordOverride) {
-  return cfg.smbGuest || Boolean(typeof passwordOverride === 'string' ? passwordOverride : getStoredSmbPassword());
+  return cfg.smbGuest || Boolean(typeof passwordOverride === 'string' ? passwordOverride : getStoredSmbPassword(cfg));
 }
 
 function validateSmbConfig(cfg, passwordOverride) {
   if (!cfg.smbServer || !/^[a-zA-Z0-9_.:\-]+$/.test(cfg.smbServer)) throw new Error('Enter a valid SMB server name or IP address.');
   if (!cfg.smbShare || /[\\/\r\n\0]/.test(cfg.smbShare)) throw new Error('Enter a valid SMB share name.');
   if (!cfg.smbGuest && !cfg.smbUsername) throw new Error('Enter an SMB username or enable guest access.');
-  if (!smbPasswordConfigured(cfg, passwordOverride)) throw new Error('Enter and save the SMB password first.');
+  if (!smbPasswordConfigured(cfg, passwordOverride)) throw new Error('Enter and save the SMB password first. It must be entered again after the server or port was changed.');
   return cfg;
 }
 
@@ -525,7 +629,7 @@ function smbCommandPath(value) {
 
 function withSmbAuthFile(cfg, passwordOverride, callback) {
   if (cfg.smbGuest) return callback(null);
-  const password = typeof passwordOverride === 'string' && passwordOverride !== '' ? passwordOverride : getStoredSmbPassword();
+  const password = typeof passwordOverride === 'string' && passwordOverride !== '' ? passwordOverride : getStoredSmbPassword(cfg);
   if (!password) throw new Error('No SMB password is saved.');
   if (/[\r\n\0]/.test(password)) throw new Error('The SMB password cannot contain line breaks.');
   fs.mkdirSync(SMB_TMP_ROOT, { recursive: true, mode: 0o700 });
@@ -574,7 +678,7 @@ function runSmbClientAsync(cfgInput, command, options = {}) {
   let authFile = null;
 
   if (!cfg.smbGuest) {
-    const password = typeof options.password === 'string' && options.password !== '' ? options.password : getStoredSmbPassword();
+    const password = typeof options.password === 'string' && options.password !== '' ? options.password : getStoredSmbPassword(cfg);
     if (!password) return Promise.reject(new Error('No SMB password is saved.'));
     if (/[\r\n\0]/.test(password)) return Promise.reject(new Error('The SMB password cannot contain line breaks.'));
     fs.mkdirSync(SMB_TMP_ROOT, { recursive: true, mode: 0o700 });
@@ -933,9 +1037,9 @@ app.post('/api/backups/settings', (req, res) => {
     const data = readDb();
     const previous = normalizeBackupConfig(data.backupConfig);
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    if (body.clearSmbPassword === true) clearSmbPassword();
-    else if (typeof body.smbPassword === 'string' && body.smbPassword !== '') saveSmbPassword(body.smbPassword);
     const cfg = normalizeBackupConfig(body);
+    if (body.clearSmbPassword === true) clearSmbPassword();
+    else if (typeof body.smbPassword === 'string' && body.smbPassword !== '') saveSmbPassword(body.smbPassword, cfg);
     cfg.updatedAt = new Date().toISOString();
     cfg.lastRunAt = previous.lastRunAt;
     data.backupConfig = cfg;
@@ -1072,15 +1176,48 @@ app.post('/api/ssh/known-host/clear', async (req, res) => {
   res.json({ ok: true, output: result.output || '' });
 });
 
+/**
+ * Login data for a connection to a saved item. The host must belong to the
+ * item, so stored credentials never go to a host picked by the client. Writes
+ * need no login, so the item's address may have been changed by anybody: the
+ * password is only used for addresses the item had when it was saved.
+ */
+function sshLoginForItem(body) {
+  const item = readDb().items.find((entry) => entry && String(entry.id) === String(body.itemId));
+  if (!item) return { status: 404, error: 'Resource not found.' };
+  const hosts = itemHosts(item);
+  const requested = [body.portIp, body.host].filter((value) => value !== undefined && value !== null && value !== '').map(addressHost);
+  if (requested.some((host) => !hosts.includes(host))) return { status: 400, error: 'This address does not belong to the resource.' };
+  const host = requested[0] || hosts[0] || '';
+  const stored = item.credentials && typeof item.credentials === 'object' ? item.credentials : {};
+  const [password, privateKey, keyPassphrase] = CREDENTIAL_SECRETS.map((secret) => credentialSecret(stored, secret));
+  const passwordAllowed = !Array.isArray(stored.passwordHosts) || stored.passwordHosts.includes(host);
+  const login = {
+    host,
+    username: stored.username,
+    password: passwordAllowed ? password : '',
+    privateKey,
+    keyPassphrase,
+    authMethod: stored.authMethod === 'key' || privateKey ? 'key' : 'password',
+  };
+  const notice = password && !passwordAllowed && login.authMethod === 'password'
+    ? 'Labby: the address of this resource changed after its password was saved, so the saved password was not used.\r\nEnter it below, or save it again in the resource settings.\r\n\r\n'
+    : '';
+  return { login, notice };
+}
+
 app.post('/api/ssh/start', async (req, res) => {
-  const host = safeSshHost(req.body?.host);
-  const username = safeSshUser(req.body?.username);
-  const password = typeof req.body?.password === 'string' ? req.body.password : '';
-  const privateKey = typeof req.body?.privateKey === 'string' ? req.body.privateKey.trim() : '';
+  const forItem = req.body?.itemId ? sshLoginForItem(req.body) : null;
+  if (forItem?.error) return res.status(forItem.status).json({ error: forItem.error });
+  const login = forItem ? forItem.login : (req.body || {});
+  const host = safeSshHost(login.host);
+  const username = safeSshUser(login.username);
+  const password = typeof login.password === 'string' ? login.password : '';
+  const privateKey = typeof login.privateKey === 'string' ? login.privateKey.trim() : '';
   // A private key is enough to select key-based auth. Username is optional:
   // when empty, OpenSSH uses the backend container's default SSH user.
-  const authMethod = req.body?.authMethod === 'key' || privateKey ? 'key' : 'password';
-  const keyPassphrase = typeof req.body?.keyPassphrase === 'string' ? req.body.keyPassphrase : '';
+  const authMethod = login.authMethod === 'key' || privateKey ? 'key' : 'password';
+  const keyPassphrase = typeof login.keyPassphrase === 'string' ? login.keyPassphrase : '';
   if (!host) return res.status(400).json({ error: 'Valid SSH host/IP is required.' });
   if (req.body?.clearKnownHost === true) await clearKnownHost(host);
 
@@ -1162,7 +1299,7 @@ printf '%s\n' "$LABBY_SSH_KEY_PASSPHRASE"
     return res.status(500).json({ error: `Unable to start ssh: ${err.message}` });
   }
 
-  const session = { id: sessionId, proc, tempDir, output: '', closed: false, createdAt: Date.now(), term: env.TERM, cols: requestedCols, rows: requestedRows, complete: { command, args, env, target } };
+  const session = { id: sessionId, proc, tempDir, output: forItem?.notice || '', closed: false, createdAt: Date.now(), term: env.TERM, cols: requestedCols, rows: requestedRows, complete: { command, args, env, target } };
   sshSessions.set(sessionId, session);
 
   const collect = (chunk) => {
@@ -1283,69 +1420,33 @@ app.post('/api/ssh/:id/close', (req, res) => {
 
 
 app.get('/api/data', (req, res) => {
-  try {
-    if (!fs.existsSync(DB_PATH)) return res.json({ items: [], locations: [], racks: [], agentKeys: [], agentStatus: {}, commandSnippets: [], customThemes: null, backupConfig: defaultBackupConfig(), backupLogs: [] });
-    const raw = fs.readFileSync(DB_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
-    // Backward-compat: if stored as a bare array, wrap it
-    if (Array.isArray(parsed)) {
-      return res.json({ items: parsed, locations: [], racks: [], agentKeys: [], agentStatus: {}, commandSnippets: [], customThemes: null, backupConfig: defaultBackupConfig(), backupLogs: [] });
-    }
-    const data = {
-      items: Array.isArray(parsed.items) ? parsed.items : [],
-      locations: Array.isArray(parsed.locations) ? parsed.locations : [],
-      racks: Array.isArray(parsed.racks) ? parsed.racks : [],
-      agentKeys: Array.isArray(parsed.agentKeys) ? parsed.agentKeys : [],
-      agentStatus: parsed.agentStatus && typeof parsed.agentStatus === 'object' ? parsed.agentStatus : {},
-      commandSnippets: Array.isArray(parsed.commandSnippets) ? parsed.commandSnippets : [],
-      customThemes: normalizeCustomThemes(parsed.customThemes),
-      backupConfig: normalizeBackupConfig(parsed.backupConfig),
-      backupLogs: normalizeBackupLogs(parsed.backupLogs),
-    };
-    res.json(data);
-  } catch {
-    res.json({ items: [], locations: [], racks: [], agentKeys: [], agentStatus: {}, commandSnippets: [], customThemes: null, backupConfig: defaultBackupConfig(), backupLogs: [] });
-  }
+  const data = readDb();
+  res.json({
+    ...data,
+    items: data.items.map(redactItemCredentials),
+    agentKeys: data.agentKeys.map(publicAgentKey),
+  });
 });
 
 app.post('/api/data', (req, res) => {
-  const body = req.body;
-  let data;
-  if (Array.isArray(body)) {
-    // Legacy bare-array format: preserve locations/racks from disk if they exist
-    let existing = { locations: [], racks: [], agentKeys: [], agentStatus: {}, commandSnippets: [], customThemes: null, backupConfig: defaultBackupConfig(), backupLogs: [] };
-    try {
-      if (fs.existsSync(DB_PATH)) {
-        const raw = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
-        if (!Array.isArray(raw)) {
-          existing.locations = raw.locations || [];
-          existing.racks = raw.racks || [];
-          existing.agentKeys = raw.agentKeys || [];
-          existing.agentStatus = raw.agentStatus || {};
-          existing.commandSnippets = Array.isArray(raw.commandSnippets) ? raw.commandSnippets : [];
-          existing.customThemes = normalizeCustomThemes(raw.customThemes);
-          existing.backupConfig = normalizeBackupConfig(raw.backupConfig);
-          existing.backupLogs = normalizeBackupLogs(raw.backupLogs);
-        }
-      }
-    } catch {}
-    data = { items: body, locations: existing.locations, racks: existing.racks, agentKeys: existing.agentKeys, agentStatus: existing.agentStatus, commandSnippets: existing.commandSnippets, customThemes: existing.customThemes, backupConfig: existing.backupConfig, backupLogs: existing.backupLogs };
-  } else if (body && typeof body === 'object') {
-    const existing = readDb();
-    data = {
-      items: Array.isArray(body.items) ? body.items : [],
-      locations: Array.isArray(body.locations) ? body.locations : [],
-      racks: Array.isArray(body.racks) ? body.racks : [],
-      agentKeys: Array.isArray(body.agentKeys) ? body.agentKeys : (existing.agentKeys || []),
-      agentStatus: body.agentStatus && typeof body.agentStatus === 'object' ? body.agentStatus : (existing.agentStatus || {}),
-      commandSnippets: Array.isArray(body.commandSnippets) ? body.commandSnippets : (existing.commandSnippets || []),
-      customThemes: Array.isArray(body.customThemes) ? normalizeCustomThemes(body.customThemes) : existing.customThemes,
-      backupConfig: normalizeBackupConfig(body.backupConfig || existing.backupConfig),
-      backupLogs: normalizeBackupLogs(body.backupLogs || existing.backupLogs),
-    };
-  } else {
+  const existing = readDb();
+  // Legacy bare-array format: only the items change.
+  const body = Array.isArray(req.body) ? { ...existing, items: req.body } : req.body;
+  if (!body || typeof body !== 'object') {
     return res.status(400).json({ error: 'Body must be a JSON array or { items, locations, racks } object.' });
   }
+  const data = {
+    items: mergeCredentialsFromExisting(Array.isArray(body.items) ? body.items : [], existing.items),
+    locations: Array.isArray(body.locations) ? body.locations : [],
+    racks: Array.isArray(body.racks) ? body.racks : [],
+    // Keys are managed only through /api/agent-keys, never through this body.
+    agentKeys: existing.agentKeys,
+    agentStatus: body.agentStatus && typeof body.agentStatus === 'object' ? body.agentStatus : existing.agentStatus,
+    commandSnippets: Array.isArray(body.commandSnippets) ? body.commandSnippets : existing.commandSnippets,
+    customThemes: Array.isArray(body.customThemes) ? normalizeCustomThemes(body.customThemes) : existing.customThemes,
+    backupConfig: normalizeBackupConfig(body.backupConfig || existing.backupConfig),
+    backupLogs: normalizeBackupLogs(body.backupLogs || existing.backupLogs),
+  };
   fs.writeFileSync(DB_PATH, JSON.stringify(data), 'utf8');
   res.json({ ok: true, count: data.items.length });
 });
@@ -1384,6 +1485,7 @@ app.post('/api/check-url', (req, res) => {
   request.end();
 });
 
+try { bindLegacySmbPassword(); } catch (err) { console.error(`Could not update the saved SMB password: ${err.message}`); }
 startBackupScheduler();
 app.listen(PORT, () => {
   console.log(`Labby backend running on port ${PORT}`);
