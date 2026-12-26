@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Labby Companion",
   "short_name": "Labby",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "description": "Search your Labby homelab inventory from the browser. Modular: IP search today, more tools later.",
   "minimum_chrome_version": "116",
   "icons": {

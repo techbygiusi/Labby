@@ -1,7 +1,7 @@
 /*
  * Credentials module: password safe view over the credentials stored in
- * Labby resources. Visible only when the API key has credentials:read.
- * Editing additionally needs inventory:write + credentials:write.
+ * Labby resources. Reading needs credentials:read and a source that Labby
+ * trusts; without them the view shows the reason. Editing additionally needs inventory:write + credentials:write.
  */
 
 export default {
@@ -10,8 +10,8 @@ export default {
   description: 'Search, reveal and copy the credentials stored in Labby. Edit them when the key may write.',
   scopes: { required: ['inventory:read', 'credentials:read'], optional: ['inventory:write', 'credentials:write'] },
 
-  /** Tab only appears when Labby actually returned credentials for this key. */
-  available: (inventory) => inventory?.credentials === 'included',
+  /** Older Labby versions give no reason: the tab stays hidden without access. */
+  available: (inventory) => inventory?.credentials === 'included' || Boolean(inventory?.credentialsReason),
 
   popup: () => import('./popup.js'),
 };

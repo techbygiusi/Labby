@@ -1,4 +1,4 @@
-# Labby Companion (Chromium-Erweiterung) · Prototyp 0.4.7
+# Labby Companion (Chromium-Erweiterung) · Prototyp 0.4.8
 
 Browser-Erweiterung (Manifest V3) für Chrome, Edge, Brave, Vivaldi & Co. Erstes Modul: **IP-Suche**, gleiche Logik wie die IP-Ansicht in Labby 1.0.14.
 
@@ -21,12 +21,20 @@ Neue ZIP über den Erweiterungsordner entpacken (Dateien ersetzen), dann in den 
 - Status-Punkt aus `agentStatus`, falls ein Agent Status meldet.
 
 ## Modul Credentials (Passwort-Safe)
-- Der Tab erscheint nur, wenn der Key `credentials:read` hat (Labby liefert dann die Zugangsdaten mit).
+- Lesen braucht `credentials:read` **und** eine vertrauenswürdige Quelle (`LABBY_TRUSTED_NETWORKS` oder Cloudflare Access). Fehlt eins davon, zeigt der Tab den Grund.
 - Suche nach Name, IP, Benutzer, Notiz. Passwort verdeckt, Auge zum Anzeigen, Kopieren ohne Anzeige im Hinweis.
-- Mit `inventory:write` + `credentials:write` zusätzlich: Hinzufügen, Bearbeiten (Passwort oder SSH-Key, Passphrase, Notiz, CLI/Web), Passwort-Generator, Entfernen mit Bestätigung.
+- Mit `inventory:write` + `credentials:write` (auch ohne Leserecht): Hinzufügen, Bearbeiten (Passwort oder SSH-Key, Passphrase, Notiz, CLI/Web), Passwort-Generator, Entfernen mit Bestätigung.
 - Ohne Schreibrechte bleibt der Tab automatisch „read only“.
-- Speichern liest direkt vorher den aktuellen Stand und ändert nur diese eine Ressource (Agent API `PUT /api/agent/inventory`).
+- Speichern ändert nur diese eine Ressource (Agent API `PUT /api/agent/inventory`). Leere Felder lassen gespeicherte Geheimnisse unverändert, löschen geht über **Remove**.
 - Zugangsdaten werden nur im Popup-Speicher gehalten, nie im Browser gespeichert.
+
+## Labby hinter Cloudflare Access
+1. In den Einstellungen der Erweiterung die öffentliche Labby-URL eintragen (`https://…`).
+2. Dieselbe URL einmal in einem Tab öffnen und bei Cloudflare Access anmelden. Die Erweiterung sendet danach das Access-Cookie mit.
+3. In Labby `LABBY_CF_ACCESS_TEAM_DOMAIN` und `LABBY_CF_ACCESS_AUD` setzen (siehe Haupt-README), sonst bleiben Zugangsdaten verborgen.
+4. Ist die Access-Sitzung abgelaufen, meldet die Erweiterung „not reachable“ oder „Unexpected answer“: Labby im Tab öffnen und neu anmelden.
+
+**Service Tokens** (`CF-Access-Client-Id`, `CF-Access-Client-Secret`) bietet die Erweiterung bewusst nicht an. Sie gelten lange, hängen an keiner Person und müssten dauerhaft im Browserprofil liegen. Das Cookie deckt den Browser ab. Für Skripte ohne Browser funktionieren Service Tokens: beide Header an die Labby-URL mitsenden und in der Access-Anwendung eine Richtlinie mit der Aktion *Service Auth* anlegen.
 
 ## Theme
 Die Erweiterung übernimmt automatisch das Theme, das in deiner Labby-Instanz aktiv ist (alle eingebauten und eigene Themes). Ein kleines Content-Script läuft nur auf der eingetragenen Labby-URL, liest dort die Theme-Farben und meldet Änderungen sofort. Bis Labby einmal in diesem Browser geöffnet wurde, gilt das helle Standard-Theme.
@@ -40,7 +48,7 @@ src/core/labby-client.js Agent-API-Client (Bearer-Key), Inventar-Cache 60 s in c
 src/core/ip-utils.js     IP-Helfer, 1:1 aus app/script.js portiert (+ freie IPs)
 src/modules/registry.js  Liste der Module = Erweiterungspunkt
 src/modules/ip-search/   module.js (Metadaten, Kontextmenü, Omnibox) + popup.js (Ansicht)
-src/modules/credentials/ Passwort-Safe; module.available() blendet den Tab ohne credentials:read aus
+src/modules/credentials/ Passwort-Safe; zeigt ohne Leserecht oder vertrauenswürdige Quelle den Grund
 src/ui/select.js         Labby-Dropdown-Menü (aus Labby portiert)
 src/content/labby-theme.js  Theme-Sync, nur auf der Labby-URL registriert
 src/popup/  src/options/ src/ui/  Oberfläche im Labby-Stil (hell/dunkel)

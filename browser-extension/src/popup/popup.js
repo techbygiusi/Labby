@@ -74,7 +74,7 @@ async function load({ force = false } = {}) {
     conn.className = 'lb-conn is-ok';
     conn.textContent = new URL(settings.baseUrl).host;
     if (force) toast('Inventory reloaded');
-    // Modules can hide themselves, e.g. Credentials without credentials:read.
+    // Modules can hide themselves, e.g. Credentials on older Labby versions.
     modules = allModules.filter((m) => !m.available || m.available(inventory));
     if (!modules.some((m) => m.id === activeId)) activeId = modules[0]?.id;
     renderTabs();

@@ -2,7 +2,7 @@
  * Labby Agent API client.
  *
  * Uses only the scoped Agent API (Bearer key created in Labby > Config >
- * Agent API). Never the unauthenticated /api/data endpoint, so the extension
+ * Agent API). Never /api/data, so the extension
  * gets exactly the rights its key allows:
  *   inventory:read  -> GET  /api/agent/inventory   (required)
  *   ping:run        -> POST /api/agent/ping        (optional)
@@ -11,6 +11,10 @@
  * The inventory is cached in chrome.storage.session (memory only, cleared
  * when the browser closes) and reduced to the fields modules need. Credentials
  * are never cached, even if the key has credentials:read.
+ *
+ * Labby 1.0.16+ sends stored secrets only to trusted networks or through
+ * Cloudflare Access. Requests therefore include cookies, so a Cloudflare Access
+ * sign-in in this browser also covers the extension.
  */
 
 import { getSettings, isConfigured } from './settings.js';
@@ -24,6 +28,15 @@ export class LabbyApiError extends Error {
     this.status = status;
   }
 }
+
+const ACCESS_HINT = 'If Labby is behind Cloudflare Access, open it in a tab and sign in first.';
+
+/** Secrets of a resource and the flags Labby 1.0.16+ uses for them. */
+export const SECRET_FIELDS = [
+  { name: 'password', flag: 'hasPassword', clear: 'clearPassword' },
+  { name: 'privateKey', flag: 'hasPrivateKey', clear: 'clearPrivateKey' },
+  { name: 'keyPassphrase', flag: 'hasKeyPassphrase', clear: 'clearKeyPassphrase' },
+];
 
 const ITEM_FIELDS = ['id', 'name', 'type', 'hardwareKind', 'ip', 'networkPorts', 'ipPort', 'webUrl',
   'subnet', 'gateway', 'networkColor', 'parentId', 'locationId', 'tags', 'notes'];
@@ -54,6 +67,7 @@ export class LabbyClient {
     try {
       res = await fetch(`${this.baseUrl}${path}`, {
         method,
+        credentials: 'include',
         signal: controller.signal,
         headers: {
           Authorization: `Bearer ${this.token}`,
@@ -62,7 +76,7 @@ export class LabbyClient {
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch (err) {
-      throw new LabbyApiError(err.name === 'AbortError' ? 'Labby did not answer in time.' : 'Labby is not reachable.');
+      throw new LabbyApiError(err.name === 'AbortError' ? 'Labby did not answer in time.' : `Labby is not reachable. ${ACCESS_HINT}`);
     } finally {
       clearTimeout(timer);
     }
@@ -72,7 +86,7 @@ export class LabbyClient {
       const msg = json?.error || `Labby answered with HTTP ${res.status}.`;
       throw new LabbyApiError(msg, res.status);
     }
-    if (json === null) throw new LabbyApiError('Unexpected answer. Is this the Labby URL?');
+    if (json === null) throw new LabbyApiError(`Unexpected answer. Is this the Labby URL? ${ACCESS_HINT}`);
     return json;
   }
 
@@ -86,6 +100,7 @@ export class LabbyClient {
       agentStatus: json.agentStatus && typeof json.agentStatus === 'object' ? json.agentStatus : {},
       // Only the flag is cached, never the credential data itself.
       credentials: json.credentials === 'included' ? 'included' : 'excluded',
+      credentialsReason: json.credentialsReason || null,
     };
     await chrome.storage.session.set({ [CACHE_KEY]: snapshot });
     return snapshot;
@@ -109,25 +124,29 @@ export class LabbyClient {
   }
 
   /**
-   * Replace one item's credentials. Needs inventory:read, credentials:read,
-   * inventory:write and credentials:write. Reads the latest inventory right
-   * before writing and only touches this one item, so other changes survive.
-   * credentials = null removes them.
+   * Change one item's credentials. Needs inventory:read, inventory:write and
+   * credentials:write, but no read access to secrets: Labby 1.0.16+ keeps every
+   * secret that is missing or empty. Removing one needs its clear flag,
+   * credentials = null removes all.
    */
   async saveCredentials(itemId, credentials) {
     const fresh = await this.fetchFull();
-    if (fresh.credentials !== 'included') {
-      // Writing without reading would wipe every other stored credential.
-      throw new LabbyApiError('This API key needs credentials:read to change credentials safely.', 403);
-    }
     const items = Array.isArray(fresh.items) ? fresh.items : [];
-    const item = items.find((entry) => entry.id === itemId);
-    if (!item) throw new LabbyApiError('This resource no longer exists in Labby.', 404);
-    if (credentials) item.credentials = credentials;
-    else item.credentials = null;
-    await this.request('/api/agent/inventory', { method: 'PUT', body: { items } });
+    if (!items.some((entry) => entry.id === itemId)) throw new LabbyApiError('This resource no longer exists in Labby.', 404);
+    const mergesFields = 'credentialsReason' in fresh;
+    if (!mergesFields && fresh.credentials !== 'included') {
+      // Older versions replace everything, so writing without reading would
+      // wipe every other stored credential.
+      throw new LabbyApiError('This Labby version needs credentials:read to change credentials safely.', 403);
+    }
+    const next = items.map((item) => {
+      if (item.id === itemId) return { ...item, credentials };
+      if (!mergesFields) return item;
+      const { credentials: untouched, ...rest } = item;
+      return rest;
+    });
+    await this.request('/api/agent/inventory', { method: 'PUT', body: { items: next } });
     await clearInventoryCache();
-    return item;
   }
 
   /** Needs scope ping:run. Returns 'online' | 'offline'. */

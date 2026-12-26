@@ -4,11 +4,16 @@
  */
 
 import { typeLabel, resourceNetworkPorts } from '../../core/ip-utils.js';
+import { SECRET_FIELDS } from '../../core/labby-client.js';
 
 const CRED_TYPES = ['hardware', 'vm', 'lxc', 'app'];
+const EXCLUDED_TEXT = {
+  'missing-scope': 'This API key may not read credentials (scope credentials:read).',
+  'untrusted-source': 'Labby only shows credentials in a trusted network (LABBY_TRUSTED_NETWORKS) or through Cloudflare Access.',
+};
 let writeDenied = false;
 
-/** Same rules as Labby normalizeCredentials() (app/script.js 1.0.14). */
+/** Values that may be missing plus has* flags that say what is stored. */
 export function normalizeCredentials(value) {
   if (!value || typeof value !== 'object') return null;
   const username = String(value.username || '').trim();
@@ -20,8 +25,10 @@ export function normalizeCredentials(value) {
   const web = Boolean(value.web || value.accessWeb);
   const requestedAuth = String(value.authMethod || value.sshAuthMethod || '').trim();
   const authMethod = requestedAuth === 'key' || requestedAuth === 'password' ? requestedAuth : (privateKey ? 'key' : 'password');
-  if (!username && !password && !privateKey && !keyPassphrase && !note && !cli && !web) return null;
-  return { username, password, privateKey, keyPassphrase, authMethod, note, cli, web };
+  const secrets = { password, privateKey, keyPassphrase };
+  const flags = Object.fromEntries(SECRET_FIELDS.map(({ name, flag }) => [flag, Boolean(secrets[name] || value[flag])]));
+  if (!username && !note && !cli && !web && !Object.values(flags).some(Boolean)) return null;
+  return { username, ...secrets, ...flags, authMethod, note, cli, web };
 }
 
 function primaryAddress(item) {
@@ -51,6 +58,9 @@ export function render(container, ctx) {
   let items = [];
   let expandedId = null;
   let editingId = null;
+  let canRead = false;
+  const reason = el('p', { className: 'lb-empty' });
+  reason.hidden = true;
 
   const search = el('input', {
     type: 'search', className: 'lb-input', placeholder: 'Search credentials...',
@@ -59,16 +69,14 @@ export function render(container, ctx) {
   const summary = el('div', { className: 'lb-summary' });
   summary.hidden = true;
   const list = el('div', { className: 'lb-results', role: 'list' });
-  container.append(el('div', { className: 'lb-search' }, search), summary, list);
+  container.append(el('div', { className: 'lb-search' }, search), reason, summary, list);
 
   async function load() {
     try {
       const full = await ctx.client.fetchFull();
-      if (full.credentials !== 'included') {
-        list.replaceChildren(el('p', { className: 'lb-empty' }, 'This API key has no credentials:read scope.'));
-        summary.textContent = '';
-        return;
-      }
+      canRead = full.credentials === 'included';
+      reason.textContent = canRead ? '' : (EXCLUDED_TEXT[full.credentialsReason] || EXCLUDED_TEXT['missing-scope']);
+      reason.hidden = canRead;
       items = (full.items || []).filter((i) => CRED_TYPES.includes(i.type));
       // Labby 1.0.15+ reports the key's scopes: show Edit / Add only when the
       // key may write credentials. Older Labby versions send no scopes; there
@@ -77,6 +85,8 @@ export function render(container, ctx) {
         const has = (scope) => full.scopes.includes(scope) || full.scopes.includes('*');
         writeDenied = !(has('inventory:write') && has('credentials:write'));
       }
+      // Without read and write access there is nothing to list.
+      if (!canRead && writeDenied) { list.replaceChildren(); summary.hidden = true; items = []; return; }
       draw();
     } catch (err) {
       summary.textContent = '';
@@ -92,6 +102,7 @@ export function render(container, ctx) {
   }
 
   function draw() {
+    if (!canRead && writeDenied) return list.replaceChildren();
     const q = search.value.trim().toLowerCase();
     ctx.rememberQuery(search.value);
     const shown = items
@@ -148,6 +159,11 @@ export function render(container, ctx) {
     return field(label, valueEl, eye, copyBtn(value, copyLabel));
   }
 
+  /** Stored, but Labby did not send the value. */
+  function hiddenField(label) {
+    return field(label, el('span', { className: 'lb-cred-value' }, el('span', {}, 'saved')), el('span', { className: 'lb-slot', 'aria-hidden': 'true' }));
+  }
+
   function copyBtn(value, label) {
     return el('button', { className: 'lb-copy', type: 'button', onclick: () => ctx.copy(value, label) }, 'Copy');
   }
@@ -171,10 +187,13 @@ export function render(container, ctx) {
         if (creds.privateKey) {
           const lines = creds.privateKey.trim().split('\n').length;
           wrap.append(field('Key', el('span', { className: 'lb-cred-value' }, el('span', {}, `private key · ${lines} lines`)), copyBtn(creds.privateKey, 'SSH key')));
-        }
+        } else if (creds.hasPrivateKey) wrap.append(hiddenField('Key'));
+        if (creds.hasKeyPassphrase && !creds.keyPassphrase) wrap.append(hiddenField('Phrase'));
         if (creds.keyPassphrase) wrap.append(secretField('Phrase', creds.keyPassphrase, 'passphrase'));
       } else if (creds.password) {
         wrap.append(secretField('Pass', creds.password, 'password'));
+      } else if (creds.hasPassword) {
+        wrap.append(hiddenField('Pass'));
       }
     }
     // Note shares the row with the buttons, so the card stays compact.
@@ -220,13 +239,36 @@ export function render(container, ctx) {
       return btn;
     };
 
+    // A stored secret that was not sent stays empty here and is kept on save.
+    const inputs = { password, privateKey, keyPassphrase: passphrase };
+    const removals = new Set();
+    const removeSecret = ({ name, flag }) => {
+      if (!c[flag] || c[name]) return null;
+      const target = inputs[name];
+      const btn = el('button', { className: 'lb-copy', type: 'button' }, 'Remove');
+      const sync = () => {
+        const removing = removals.has(name);
+        target.placeholder = removing ? 'Removed when you save' : 'Saved, leave empty to keep';
+        btn.textContent = removing ? 'Undo' : 'Remove';
+      };
+      btn.addEventListener('click', () => {
+        if (removals.has(name)) removals.delete(name);
+        else { removals.add(name); target.value = ''; }
+        sync();
+      });
+      target.addEventListener('input', () => { if (target.value) removals.delete(name); sync(); });
+      sync();
+      return btn;
+    };
+    const [removePassword, removeKey, removePhrase] = SECRET_FIELDS.map(removeSecret);
+
     const pwPanel = el('div', { className: 'lb-form-panel' },
       el('label', { className: 'lb-form-label' }, 'Password',
         el('span', { className: 'lb-input-row' }, password, reveal(password),
-          el('button', { className: 'lb-copy is-wide', type: 'button', title: 'Generate a strong password', onclick: () => { password.value = generatePassword(); password.type = 'text'; } }, 'Generate'))));
+          el('button', { className: 'lb-copy is-wide', type: 'button', title: 'Generate a strong password', onclick: () => { password.value = generatePassword(); password.type = 'text'; password.dispatchEvent(new Event('input')); } }, 'Generate'), removePassword)));
     const keyPanel = el('div', { className: 'lb-form-panel' },
-      el('label', { className: 'lb-form-label' }, 'SSH private key', privateKey),
-      el('label', { className: 'lb-form-label' }, 'Key passphrase (optional)', el('span', { className: 'lb-input-row' }, passphrase, reveal(passphrase))));
+      el('label', { className: 'lb-form-label' }, 'SSH private key', privateKey, removeKey),
+      el('label', { className: 'lb-form-label' }, 'Key passphrase (optional)', el('span', { className: 'lb-input-row' }, passphrase, reveal(passphrase), removePhrase)));
     const syncAuth = () => { pwPanel.hidden = auth.value !== 'password'; keyPanel.hidden = auth.value !== 'key'; };
     auth.addEventListener('change', syncAuth);
     syncAuth();
@@ -276,7 +318,17 @@ export function render(container, ctx) {
         cli: cli.checked,
         web: web.checked,
       });
-      persist(next, next ? 'Credentials saved' : 'Credentials removed');
+      const change = next || { username: '', note: '', cli: false, web: false, authMethod: auth.value };
+      let keepsSecret = false;
+      SECRET_FIELDS.forEach(({ name, flag, clear }) => {
+        delete change[flag];
+        if (change[name]) return;
+        // Emptying a value that was shown, or Remove, deletes it.
+        if (removals.has(name) || (c[name] && !inputs[name].value)) change[clear] = true;
+        else if (c[flag]) keepsSecret = true;
+      });
+      const remains = next || keepsSecret;
+      persist(remains ? change : null, remains ? 'Credentials saved' : 'Credentials removed');
     });
 
     const form = el('div', { className: 'lb-cred-body lb-form' },
