@@ -276,10 +276,18 @@ let lastHardwareKindSelection = hardwareKindSelect.value;
 let pollingInterval = null;
 let livePollInFlight = false;
 let liveStatusData = {}; // Store live status data { itemId: { ipStatus: 'online'|'offline', urlStatus: 'online'|'offline' } }
-let importedAgentKeysForSave = null;
 let importedBackupConfigForSave = null;
 let importedBackupLogsForSave = null;
 const agentKeyStorage = 'labby-agent-keys';
+// Secrets of a resource. The API only reports the flags, never the values.
+const credentialSecrets = [
+  { id: 'credential-password', name: 'password', flag: 'hasPassword', clear: 'clearPassword', empty: '••••••••' },
+  { id: 'credential-private-key', name: 'privateKey', flag: 'hasPrivateKey', clear: 'clearPrivateKey', empty: '-----BEGIN OPENSSH PRIVATE KEY-----' },
+  { id: 'credential-key-passphrase', name: 'keyPassphrase', flag: 'hasKeyPassphrase', clear: 'clearKeyPassphrase', empty: 'optional passphrase' },
+];
+let savedCredentialFlags = {};
+const pendingCredentialRemovals = new Set();
+
 const agentScopes = [
   ['inventory:read', 'Read inventory'],
   ['inventory:write', 'Write inventory'],
@@ -289,8 +297,7 @@ const agentScopes = [
   ['status:write', 'Write status'],
   ['ping:run', 'Run ping'],
   ['config:read', 'Read config'],
-  ['credentials:read', 'Read credentials'],
-  ['credentials:write', 'Write credentials'],
+  ['credentials:write', 'Write credentials (never read)'],
 ];
 const agentExpiryOptions = {
   '1d': { label: '1 day', ms: 24 * 60 * 60 * 1000 },
@@ -343,16 +350,50 @@ async function loadItemsFromAPI() {
   }
 }
 
+// Items whose credentials were emptied in the form. Only these are sent as
+// `credentials: null`; without credentials the server keeps what it has.
+const removedCredentialIds = new Set();
+
+function itemForSave(item) {
+  if (item.credentials) return { ...item, credentials: { ...item.credentials } };
+  const { credentials, ...rest } = item;
+  return removedCredentialIds.has(item.id) ? { ...rest, credentials: null } : rest;
+}
+
+/** Forget typed secrets once the server has them and keep only the flags. */
+function forgetSavedSecrets(sentItems) {
+  sentItems.forEach((sent) => {
+    if (sent.credentials === null) removedCredentialIds.delete(sent.id);
+    const current = findById(sent.id)?.credentials;
+    if (!current || !sent.credentials) return;
+    // Keep a value that was typed again while this save was running.
+    credentialSecrets.forEach(({ name, clear }) => {
+      if (current[name] === sent.credentials[name]) delete current[name];
+      if (current[clear] === sent.credentials[clear]) delete current[clear];
+    });
+  });
+}
+
+// Up to 1.0.15 a failed save could leave credentials in this browser.
+(function removeSecretsFromBrowserStorage() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(storageKey) || 'null');
+    const list = Array.isArray(parsed) ? parsed : parsed?.items;
+    if (!Array.isArray(list) || !list.some((item) => item?.credentials)) return;
+    list.forEach((item) => { if (item?.credentials) item.credentials = credentialsWithoutSecrets(item.credentials); });
+    localStorage.setItem(storageKey, JSON.stringify(parsed));
+  } catch {}
+})();
+
 async function saveItemsToAPI(itemList) {
   const payload = {
-    items: itemList,
+    items: itemList.map(itemForSave),
     locations: locations,
     racks: racks,
     agentStatus: liveStatusData,
     commandSnippets: commandSnippets,
     customThemes: getCustomThemes(),
   };
-  if (Array.isArray(importedAgentKeysForSave)) payload.agentKeys = importedAgentKeysForSave;
   if (importedBackupConfigForSave && typeof importedBackupConfigForSave === 'object') payload.backupConfig = importedBackupConfigForSave;
   if (Array.isArray(importedBackupLogsForSave)) payload.backupLogs = importedBackupLogsForSave;
   try {
@@ -362,12 +403,16 @@ async function saveItemsToAPI(itemList) {
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    if (Array.isArray(importedAgentKeysForSave)) importedAgentKeysForSave = null;
     importedBackupConfigForSave = null;
     importedBackupLogsForSave = null;
+    forgetSavedSecrets(payload.items);
+    return true;
   } catch (err) {
     console.warn('Labby: API save failed, writing to localStorage as fallback.', err);
-    try { localStorage.setItem(storageKey, JSON.stringify(payload)); } catch {}
+    // Never keep secrets in the browser.
+    const safeItems = payload.items.map((item) => ({ ...item, credentials: credentialsWithoutSecrets(item.credentials) }));
+    try { localStorage.setItem(storageKey, JSON.stringify({ ...payload, items: safeItems })); } catch {}
+    return false;
   }
 }
 
@@ -611,6 +656,11 @@ document.addEventListener('click', async (event) => {
     catch { field.select(); document.execCommand?.('copy'); showToast('Selected for copy.'); }
     return;
   }
+  const removeBtn = event.target.closest?.('[data-credential-remove]');
+  if (removeBtn) {
+    toggleCredentialRemoval(removeBtn.dataset.credentialRemove);
+    return;
+  }
   const toggleBtn = event.target.closest?.('[data-credential-toggle]');
   if (toggleBtn) {
     const field = document.getElementById(toggleBtn.dataset.credentialToggle);
@@ -790,6 +840,8 @@ form.addEventListener('submit', async (event) => {
   if (editingId) {
     const existing = findById(editingId);
     if (!existing) return;
+    if (existing.credentials && !payload.credentials) removedCredentialIds.add(existing.id);
+    else removedCredentialIds.delete(existing.id);
     Object.assign(existing, payload);
     stopEditing();
   } else {
@@ -1720,33 +1772,6 @@ function getActiveThemeId() {
   return document.documentElement.dataset.theme || localStorage.getItem(themeKey) || 'light';
 }
 
-function credentialHasSecretOrMetadata(credentials) {
-  const c = normalizeCredentials(credentials);
-  return Boolean(c && (c.username || c.password || c.privateKey || c.keyPassphrase || c.note || c.cli || c.web));
-}
-
-function hasAnyCredentials(list = items) {
-  return list.some((item) => item?.credentials && credentialHasSecretOrMetadata(item.credentials));
-}
-
-function credentialsByItemId(list = items) {
-  return Object.fromEntries(list
-    .filter((item) => item?.id && item.credentials && credentialHasSecretOrMetadata(item.credentials))
-    .map((item) => [item.id, normalizeCredentials(item.credentials)]));
-}
-
-function itemsWithoutCredentials(list = items) {
-  return list.map((item) => {
-    const clone = { ...item };
-    delete clone.credentials;
-    return clone;
-  });
-}
-
-function bytesToBase64(bytes) {
-  return btoa(String.fromCharCode(...bytes));
-}
-
 function base64ToBytes(value) {
   return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 }
@@ -1759,32 +1784,8 @@ function hexToBytes(value) {
   return bytes;
 }
 
-function bytesToHex(bytes) {
-  return Array.from(bytes).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
 async function importAesKeyFromHex(hex) {
-  return crypto.subtle.importKey('raw', hexToBytes(hex), 'AES-GCM', false, ['encrypt', 'decrypt']);
-}
-
-function generateCredentialExportKey() {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return bytesToHex(bytes);
-}
-
-async function encryptCredentialBundle(bundle, keyHex) {
-  const iv = new Uint8Array(12);
-  crypto.getRandomValues(iv);
-  const key = await importAesKeyFromHex(keyHex);
-  const plaintext = new TextEncoder().encode(JSON.stringify(bundle));
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
-  return {
-    version: 1,
-    algorithm: 'AES-GCM-256',
-    iv: bytesToBase64(iv),
-    ciphertext: bytesToBase64(new Uint8Array(ciphertext)),
-  };
+  return crypto.subtle.importKey('raw', hexToBytes(hex), 'AES-GCM', false, ['decrypt']);
 }
 
 async function decryptCredentialBundle(payload, keyHex) {
@@ -1796,24 +1797,13 @@ async function decryptCredentialBundle(payload, keyHex) {
   return JSON.parse(new TextDecoder().decode(decrypted));
 }
 
-async function loadRawAgentKeysForExport() {
-  try {
-    const res = await fetch(`${API_BASE}/api/data`);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data.agentKeys) ? data.agentKeys : [];
-  } catch {
-    return [];
-  }
-}
-
-function openKeyPopup({ title, message, key = '', mode = 'copy' } = {}) {
+function openKeyPopup({ title, message, key = '', mode = 'copy', action = 'Import', placeholder = 'Paste export key' } = {}) {
   return new Promise((resolve) => {
     const supportsDialog = typeof HTMLDialogElement !== 'undefined';
     const overlay = supportsDialog ? document.createElement('dialog') : document.createElement('div');
     overlay.className = 'secret-key-modal';
     const inputType = mode === 'input' ? 'password' : 'text';
-    const actionLabel = mode === 'input' ? 'Import' : 'Copy key';
+    const actionLabel = mode === 'input' ? action : 'Copy key';
     overlay.innerHTML = `
       <div class="secret-key-card" role="dialog" aria-modal="true" aria-label="${escapeAttr(title || 'Secret key')}">
         <div class="secret-key-head">
@@ -1821,7 +1811,7 @@ function openKeyPopup({ title, message, key = '', mode = 'copy' } = {}) {
           <p>${escapeHtml(message || '')}</p>
         </div>
         <div class="secret-key-row">
-          <input id="secret-key-field" type="${inputType}" value="${escapeAttr(key)}" placeholder="Paste export key" autocomplete="off" readonly="${mode === 'input' ? '' : 'readonly'}" />
+          <input id="secret-key-field" type="${inputType}" value="${escapeAttr(key)}" placeholder="${escapeAttr(placeholder)}" autocomplete="off" readonly="${mode === 'input' ? '' : 'readonly'}" />
         </div>
         <div class="secret-key-actions">
           <button class="button" type="button" data-secret-action>${actionLabel}</button>
@@ -1853,7 +1843,7 @@ function openKeyPopup({ title, message, key = '', mode = 'copy' } = {}) {
       }
       if (event.target.closest('[data-secret-action]')) {
         if (mode === 'input') {
-          done(field.value.trim());
+          done(field.value);
           return;
         }
         field.select();
@@ -1876,57 +1866,48 @@ async function loadBackupConfigForExport() {
   }
 }
 
+/** Credentials for the export file: user name, note and access flags only. */
+function itemForExport(item) {
+  const c = item.credentials;
+  if (!c) return item;
+  return { ...item, credentials: { username: c.username, authMethod: c.authMethod, note: c.note, cli: c.cli, web: c.web } };
+}
+
+function confirmExportWithoutSecrets() {
+  return confirm([
+    'Export the config as a JSON file?',
+    'Saved passwords, SSH keys, passphrases and API keys are not part of this file.',
+    'Only the encrypted server backups contain saved credentials (Config > Backup Config).',
+  ].join('\n\n'));
+}
+
 async function buildConfigExport() {
   const activeTheme = getActiveThemeId();
-  const rawAgentKeys = await loadRawAgentKeysForExport();
   const backupExport = await loadBackupConfigForExport();
-  const exportHasCredentials = hasAnyCredentials(items);
-  const exportHasAgentKeys = rawAgentKeys.length > 0;
-  let exportedItems = items;
-  let encryptedCredentials = null;
-  let encryptedAgentKeys = null;
-  let exportKey = null;
-
-  if (exportHasCredentials || exportHasAgentKeys) {
-    exportKey = generateCredentialExportKey();
-    if (exportHasCredentials) {
-      encryptedCredentials = await encryptCredentialBundle(credentialsByItemId(items), exportKey);
-      exportedItems = itemsWithoutCredentials(items);
-    }
-    if (exportHasAgentKeys) {
-      encryptedAgentKeys = await encryptCredentialBundle(rawAgentKeys, exportKey);
-    }
-    await openKeyPopup({
-      title: 'Copy Export Key',
-      message: 'This key decrypts encrypted credentials and API key records during import. Store it safely; Labby cannot recover it later.',
-      key: exportKey,
-      mode: 'copy',
-    });
-  }
-
   return {
     schemaVersion: 4,
     app: 'Labby',
     exportedAt: new Date().toISOString(),
-    items: exportedItems,
+    items: items.map(itemForExport),
     locations,
     racks,
     agentStatus: liveStatusData,
     commandSnippets: commandSnippets,
     backupConfig: backupExport.backupConfig,
     backupLogs: backupExport.backupLogs,
-    encryptedSecrets: {
-      credentials: encryptedCredentials,
-      agentKeys: encryptedAgentKeys,
-    },
-    credentialsEncrypted: encryptedCredentials,
-    agentKeysEncrypted: encryptedAgentKeys,
     customThemes: getCustomThemes(),
     activeTheme,
     // Kept for older imports that only looked for `theme`.
     theme: activeTheme,
     tutorialSeen: localStorage.getItem('labby-tutorial-seen') === '1',
   };
+}
+
+/** After an import only the server knows which secrets it kept. */
+async function saveImportedItems() {
+  if (!(await saveItems())) return;
+  const loaded = await loadItemsFromAPI();
+  items = sanitizeItems(loaded.items);
 }
 
 function applyImportedThemeFromConfig(parsed) {
@@ -1947,7 +1928,6 @@ async function applyImportedConfig(parsed) {
     items = sanitizeItems(parsed);
     locations = [];
     racks = [];
-    importedAgentKeysForSave = null;
     importedBackupConfigForSave = null;
     importedBackupLogsForSave = null;
     return;
@@ -1960,30 +1940,21 @@ async function applyImportedConfig(parsed) {
   let importedItems = sanitizeItems(parsed.items || []);
   const encryptedSecrets = parsed.encryptedSecrets && typeof parsed.encryptedSecrets === 'object' ? parsed.encryptedSecrets : {};
   const encryptedCredentials = encryptedSecrets.credentials || parsed.credentialsEncrypted;
-  const encryptedAgentKeys = encryptedSecrets.agentKeys || parsed.agentKeysEncrypted;
 
-  if (encryptedCredentials || encryptedAgentKeys) {
+  // Files from Labby 1.0.15 and older can contain encrypted credentials.
+  // API key records in those files are ignored: keys are created in Labby only.
+  if (encryptedCredentials) {
     const key = await openKeyPopup({
       title: 'Import encrypted secrets',
-      message: 'Paste the export key to import encrypted credentials and API key records. Without it, only non-secret config data can be imported.',
+      message: 'Paste the export key to import the encrypted credentials of this file. API keys are not imported, create them again under API Keys.',
       mode: 'input',
     });
-    if (!key) throw new Error('Export key required.');
-    if (encryptedCredentials) {
-      const credentialMap = await decryptCredentialBundle(encryptedCredentials, key.trim());
-      importedItems = importedItems.map((item) => ({
-        ...item,
-        credentials: normalizeCredentials(credentialMap[item.id]),
-      }));
-    }
-    if (encryptedAgentKeys) {
-      const decryptedAgentKeys = await decryptCredentialBundle(encryptedAgentKeys, key.trim());
-      importedAgentKeysForSave = Array.isArray(decryptedAgentKeys) ? decryptedAgentKeys : [];
-    } else {
-      importedAgentKeysForSave = null;
-    }
-  } else {
-    importedAgentKeysForSave = null;
+    if (!key.trim()) throw new Error('Export key required.');
+    const credentialMap = await decryptCredentialBundle(encryptedCredentials, key.trim());
+    importedItems = importedItems.map((item) => ({
+      ...item,
+      credentials: normalizeCredentials(credentialMap[item.id]) || item.credentials,
+    }));
   }
 
   items     = importedItems;
@@ -2364,6 +2335,7 @@ function initCommandSnippetPanel() {
 
 
 exportBtn.addEventListener('click', async () => {
+  if (!confirmExportWithoutSecrets()) return;
   const config = await buildConfigExport();
   const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -2383,7 +2355,7 @@ importFile.addEventListener('change', async (event) => {
     const parsed = JSON.parse(text);
     await applyImportedConfig(parsed);
     stopEditing();
-    await saveItems();
+    await saveImportedItems();
     showToast('Config imported successfully.');
     render();
     renderCommandSnippets();
@@ -2742,7 +2714,7 @@ function loadItems() {
 }
 
 async function saveItems() {
-  await saveItemsToAPI(items);
+  return saveItemsToAPI(items);
 }
 
 function canonicalFormType(type = typeSelect.value, hardwareKind = '') {
@@ -2821,8 +2793,54 @@ function normalizeCredentials(value) {
   const authMethod = requestedAuth === 'key' || requestedAuth === 'password'
     ? requestedAuth
     : (privateKey ? 'key' : 'password');
-  if (!username && !password && !privateKey && !keyPassphrase && !note && !cli && !web) return null;
-  return { username, password, privateKey, keyPassphrase, authMethod, note, cli, web };
+  const credentials = { username, authMethod, note, cli, web };
+  // Labby never gets saved secrets back, only whether they are set. Newly typed
+  // values and removals exist just until they are saved.
+  const typed = { password, privateKey, keyPassphrase };
+  credentialSecrets.forEach(({ name, flag, clear }) => {
+    const removed = value[clear] === true && !typed[name];
+    credentials[flag] = !removed && Boolean(typed[name] || value[flag]);
+    if (typed[name]) credentials[name] = typed[name];
+    if (removed) credentials[clear] = true;
+  });
+  const hasSecret = credentialSecrets.some(({ flag }) => credentials[flag]);
+  if (!username && !hasSecret && !note && !cli && !web) return null;
+  return credentials;
+}
+
+function credentialsWithoutSecrets(value) {
+  const credentials = normalizeCredentials(value);
+  if (!credentials) return null;
+  credentialSecrets.forEach(({ name, clear }) => { delete credentials[name]; delete credentials[clear]; });
+  return credentials;
+}
+
+function toggleCredentialRemoval(id) {
+  const secret = credentialSecrets.find((entry) => entry.id === id);
+  if (!secret) return;
+  if (pendingCredentialRemovals.has(secret.name)) pendingCredentialRemovals.delete(secret.name);
+  else {
+    pendingCredentialRemovals.add(secret.name);
+    credentialInput(secret.id).value = '';
+  }
+  updateCredentialSecretStates();
+}
+
+/** "Saved" / "Not set" next to each secret, and its Remove / Undo button. */
+function updateCredentialSecretStates() {
+  credentialSecrets.forEach(({ id, name, flag, empty }) => {
+    const field = credentialInput(id);
+    const state = document.querySelector(`[data-credential-state="${id}"]`);
+    const button = document.querySelector(`[data-credential-remove="${id}"]`);
+    if (!field || !state || !button) return;
+    const saved = Boolean(savedCredentialFlags[flag]);
+    const removing = pendingCredentialRemovals.has(name);
+    state.textContent = field.value ? 'New value' : removing ? 'Removed when you save' : saved ? 'Saved' : 'Not set';
+    state.classList.toggle('is-saved', saved && !removing);
+    field.placeholder = saved && !removing ? 'Leave empty to keep the saved value' : empty;
+    button.classList.toggle('hidden', !saved);
+    button.textContent = removing ? 'Undo' : 'Remove';
+  });
 }
 
 function credentialEyeSvg(isOpen = false) {
@@ -2845,6 +2863,8 @@ function getCredentialFields() {
     note: credentialInput('credential-note')?.value || '',
     cli: credentialInput('credential-cli')?.checked || false,
     web: credentialInput('credential-web')?.checked || false,
+    ...savedCredentialFlags,
+    ...Object.fromEntries(credentialSecrets.filter(({ name }) => pendingCredentialRemovals.has(name)).map(({ clear }) => [clear, true])),
   });
 }
 
@@ -2859,14 +2879,15 @@ function setCredentialFields(credentials) {
   const cli = credentialInput('credential-cli');
   const web = credentialInput('credential-web');
   if (username) username.value = normalized?.username || '';
-  if (password) password.value = normalized?.password || '';
-  if (privateKey) privateKey.value = normalized?.privateKey || '';
-  if (keyPassphrase) keyPassphrase.value = normalized?.keyPassphrase || '';
-  if (authMethod) authMethod.value = normalized?.authMethod || (normalized?.privateKey ? 'key' : 'password');
+  [password, privateKey, keyPassphrase].forEach((field) => { if (field) field.value = ''; });
+  savedCredentialFlags = Object.fromEntries(credentialSecrets.map(({ flag }) => [flag, Boolean(normalized?.[flag])]));
+  pendingCredentialRemovals.clear();
+  if (authMethod) authMethod.value = normalized?.authMethod || 'password';
   if (note) note.value = normalized?.note || '';
   if (cli) cli.checked = Boolean(normalized?.cli);
   if (web) web.checked = Boolean(normalized?.web);
   updateCredentialAuthVisibility();
+  updateCredentialSecretStates();
 }
 
 function updateCredentialAuthVisibility() {
@@ -3303,28 +3324,28 @@ function initAdvancedResourceSettings() {
       </div>
       <div class="credential-auth-panel" data-credential-auth-panel="password">
         <label>
-          Password
+          <span class="credential-label">Password <span class="credential-state" data-credential-state="credential-password">Not set</span></span>
           <div class="credential-input-row">
             <input id="credential-password" type="password" autocomplete="new-password" placeholder="••••••••" />
             <button class="button secondary credential-eye" type="button" data-credential-toggle="credential-password" aria-label="Show password">${credentialEyeSvg(false)}</button>
-            <button class="button secondary" type="button" data-credential-copy="credential-password">Copy</button>
+            <button class="button secondary hidden" type="button" data-credential-remove="credential-password">Remove</button>
           </div>
         </label>
       </div>
       <div class="credential-auth-panel hidden" data-credential-auth-panel="key">
         <label>
-          SSH private key
+          <span class="credential-label">SSH private key <span class="credential-state" data-credential-state="credential-private-key">Not set</span></span>
           <div class="credential-input-row credential-key-row">
             <textarea id="credential-private-key" rows="7" autocomplete="off" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
-            <button class="button secondary" type="button" data-credential-copy="credential-private-key">Copy</button>
+            <button class="button secondary hidden" type="button" data-credential-remove="credential-private-key">Remove</button>
           </div>
         </label>
         <label>
-          Key passphrase optional
+          <span class="credential-label">Key passphrase optional <span class="credential-state" data-credential-state="credential-key-passphrase">Not set</span></span>
           <div class="credential-input-row">
             <input id="credential-key-passphrase" type="password" autocomplete="new-password" placeholder="optional passphrase" />
             <button class="button secondary credential-eye" type="button" data-credential-toggle="credential-key-passphrase" aria-label="Show passphrase">${credentialEyeSvg(false)}</button>
-            <button class="button secondary" type="button" data-credential-copy="credential-key-passphrase">Copy</button>
+            <button class="button secondary hidden" type="button" data-credential-remove="credential-key-passphrase">Remove</button>
           </div>
         </label>
       </div>
@@ -3350,6 +3371,12 @@ function initAdvancedResourceSettings() {
       </label>
     `;
     advancedResourceBody.prepend(credentialFields);
+    credentialFields.addEventListener('input', (event) => {
+      const secret = credentialSecrets.find(({ id }) => id === event.target.id);
+      if (!secret) return;
+      if (event.target.value) pendingCredentialRemovals.delete(secret.name);
+      updateCredentialSecretStates();
+    });
   } else {
     credentialFields = document.getElementById('credentials-wrap');
   }
@@ -3836,13 +3863,8 @@ function makeCopyBtn(value, label) {
 
 function cliTargetForItem(item) {
   const ip = item?.ip ? String(item.ip).split('/')[0].trim() : '';
-  const credentials = normalizeCredentials(item?.credentials);
-  const username = credentials?.username ? String(credentials.username).trim() : '';
-  const password = credentials?.password ? String(credentials.password) : '';
-  const privateKey = credentials?.privateKey ? String(credentials.privateKey) : '';
-  const keyPassphrase = credentials?.keyPassphrase ? String(credentials.keyPassphrase) : '';
-  const authMethod = credentials?.authMethod === 'key' || (privateKey && !password) ? 'key' : 'password';
-  return { ip, username, password, privateKey, keyPassphrase, authMethod, target: username ? `${username}@${ip}` : ip };
+  const username = String(item?.credentials?.username || '').trim();
+  return { ip, username, target: username ? `${username}@${ip}` : ip };
 }
 
 function activeCliEls() {
@@ -4431,7 +4453,7 @@ function setCliOutput(text, append = false) {
 }
 
 async function openCliSession(item, options = {}) {
-  const { ip, username, password, privateKey, keyPassphrase, authMethod, target } = cliTargetForItem(item);
+  const { ip, username, target } = cliTargetForItem(item);
   if (!ip) {
     showToast('No IP address available for CLI.', 'error');
     return;
@@ -4472,7 +4494,8 @@ async function openCliSession(item, options = {}) {
     const res = await fetch(`${API_BASE}/api/ssh/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ host: ip, username, password, privateKey, keyPassphrase, authMethod, cols, rows, clearKnownHost: Boolean(options.clearKnownHost) }),
+      // The server adds the saved credentials itself.
+      body: JSON.stringify({ itemId: item.id, portIp: ip, cols, rows, clearKnownHost: Boolean(options.clearKnownHost) }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Could not start SSH session.');
@@ -4880,13 +4903,6 @@ function attachCliInteractiveInput() {
 
 attachCliInteractiveInput();
 
-function cliConfiguredSudoPassword() {
-  const credentials = normalizeCredentials(cliActiveItem?.credentials);
-  const password = credentials?.password ? String(credentials.password) : '';
-  return password.replace(/[\r\n]+/g, '');
-}
-
-
 function cliSelectionText() {
   try {
     const selection = window.getSelection?.();
@@ -4942,11 +4958,16 @@ async function pasteSudoPasswordToCli() {
     showToast('No active SSH session.', 'error');
     return;
   }
-  const password = cliConfiguredSudoPassword();
-  if (!password) {
-    showToast('No password is saved for this CLI target.', 'error');
-    return;
-  }
+  // Saved passwords stay on the server: typed into the terminal they could be
+  // echoed and read back.
+  const password = (await openKeyPopup({
+    title: 'Send sudo password',
+    message: 'Type the password for the prompt in the terminal. Labby sends it once and does not store it.',
+    mode: 'input',
+    action: 'Send',
+    placeholder: 'Password',
+  })).replace(/[\r\n]+/g, '');
+  if (!password) return;
   const ok = await sendCliRawInput(`${password}\n`);
   if (ok) {
     showToast('Sudo password sent.');
@@ -5609,7 +5630,8 @@ function startEditing(id, options = {}) {
   document.getElementById('description').value = item.description;
   statusSelect.value = item.status || '';
   notesInput.value = item.notes || '';
-  setCredentialFields(item.credentials);
+  // Secrets stay with their resource: a copy needs its own.
+  setCredentialFields(isCopy && item.credentials ? { ...item.credentials, hasPassword: false, hasPrivateKey: false, hasKeyPassphrase: false } : item.credentials);
   ipInput.value = item.ip || '';
   renderNetworkPortRows(item.networkPorts || [], item.ip || '');
   cpuCountSelect.value = String(item.cpuCount || inferCpuCount(item.cpu));
@@ -7940,6 +7962,7 @@ function renderIPInto(container, query) {
 
 const exportBtnMobile = document.getElementById('export-btn-mobile');
 if (exportBtnMobile) exportBtnMobile.addEventListener('click', async () => {
+  if (!confirmExportWithoutSecrets()) return;
   const config = await buildConfigExport();
   const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -7960,7 +7983,7 @@ if (importFileMobile) importFileMobile.addEventListener('change', async (event) 
     const parsed = JSON.parse(text);
     await applyImportedConfig(parsed);
     stopEditing();
-    await saveItems();
+    await saveImportedItems();
     showToast('Config imported successfully.');
     render();
     renderCommandSnippets();

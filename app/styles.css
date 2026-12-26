@@ -6389,6 +6389,23 @@ dialog.rack-form-dialog:not([open]) {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
+.credential-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.credential-state {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.credential-state.is-saved {
+  color: var(--text);
+}
+
 .credential-input-row .button {
   min-height: 40px;
   white-space: nowrap;
@@ -6430,7 +6447,7 @@ dialog.rack-form-dialog:not([open]) {
     grid-row: 1;
   }
 
-  .credential-input-row:has(.credential-eye) [data-credential-copy] {
+  .credential-input-row:has(.credential-eye) [data-credential-remove] {
     grid-column: 1 / -1;
   }
 }
