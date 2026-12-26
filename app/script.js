@@ -297,7 +297,8 @@ const agentScopes = [
   ['status:write', 'Write status'],
   ['ping:run', 'Run ping'],
   ['config:read', 'Read config'],
-  ['credentials:write', 'Write credentials (never read)'],
+  ['credentials:read', 'Read credentials'],
+  ['credentials:write', 'Write credentials'],
 ];
 const agentExpiryOptions = {
   '1d': { label: '1 day', ms: 24 * 60 * 60 * 1000 },
@@ -1741,10 +1742,11 @@ clearAll.addEventListener('click', async () => {
   if (!confirm('Delete all resources? This also clears all rack, location, custom theme and API key data.')) return;
   items = []; locations = []; racks = []; commandSnippets = []; selectedCommandSnippetId = null;
   replaceCustomThemes([]);
-  await clearAllAgentKeys();
+  const keysCleared = await clearAllAgentKeys();
   stopEditing();
   await saveItems();
-  showToast('All resources, custom themes and API keys cleared.');
+  if (keysCleared) showToast('All resources, custom themes and API keys cleared.');
+  else showToast('Resources and themes cleared. API keys can only be deleted from a trusted network or through Cloudflare Access.', 'error');
   render();
   if (typeof renderThemeLists === 'function') renderThemeLists();
 });
@@ -1999,7 +2001,12 @@ async function agentApiRequest(path, options = {}) {
     ...options,
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const error = new Error(data.error || `HTTP ${res.status}`);
+    error.fromBackend = Boolean(data.error);
+    throw error;
+  }
   return res.json();
 }
 
@@ -2019,7 +2026,9 @@ async function createAgentKey(name, scopes, expiresAt) {
       body: JSON.stringify({ name, scopes, expiresAt }),
     });
     return data;
-  } catch {
+  } catch (err) {
+    // Only the demo without a backend keeps keys in the browser.
+    if (err.fromBackend) throw err;
     const token = createLocalAgentToken();
     const key = {
       id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -2044,7 +2053,8 @@ async function updateAgentKey(id, patch) {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
-  } catch {
+  } catch (err) {
+    if (err.fromBackend) throw err;
     const keys = getLocalAgentKeys().map(k => k.id === id ? { ...k, ...patch } : k);
     setLocalAgentKeys(keys);
   }
@@ -2053,7 +2063,8 @@ async function updateAgentKey(id, patch) {
 async function deleteAgentKey(id) {
   try {
     await agentApiRequest(`/api/agent-keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  } catch {
+  } catch (err) {
+    if (err.fromBackend) throw err;
     setLocalAgentKeys(getLocalAgentKeys().filter(k => k.id !== id));
   }
 }
@@ -2062,10 +2073,11 @@ async function clearAllAgentKeys() {
   // Clear All must reset automation access as well as inventory data.
   // Delete backend records one by one, then clear the local/demo fallback store.
   const keys = await loadAgentKeys();
-  await Promise.allSettled(keys.map((key) => deleteAgentKey(key.id)));
+  const results = await Promise.allSettled(keys.map((key) => deleteAgentKey(key.id)));
   try { localStorage.removeItem(agentKeyStorage); } catch {}
   clearAgentTokenBox();
   if (typeof renderAgentKeyLists === 'function') await renderAgentKeyLists();
+  return results.every((result) => result.status === 'fulfilled');
 }
 
 function renderAgentScopeGrid(target) {
@@ -2141,7 +2153,9 @@ function bindAgentKeyForm(formId, nameId, tokenId, expiryId) {
     const scopes = selectedAgentScopes(formNode);
     if (!scopes.length) return showToast('Select at least one scope.', 'error');
     const expiresAt = getAgentExpiryIso(expiryNode?.value || '1m');
-    const result = await createAgentKey(name, scopes, expiresAt);
+    let result;
+    try { result = await createAgentKey(name, scopes, expiresAt); }
+    catch (err) { showToast(err.message, 'error'); return; }
     nameNode.value = '';
     showAgentToken(tokenNode, result.token);
     await renderAgentKeyLists();
@@ -2176,13 +2190,15 @@ function initAgentApiPanel() {
       const keys = await loadAgentKeys();
       const key = keys.find(k => k.id === id);
       if (event.target.matches('[data-agent-toggle]')) {
-        await updateAgentKey(id, { enabled: key?.enabled === false });
+        try { await updateAgentKey(id, { enabled: key?.enabled === false }); }
+        catch (err) { showToast(err.message, 'error'); return; }
         await renderAgentKeyLists();
         showToast('Agent API key updated.');
       }
       if (event.target.matches('[data-agent-delete]')) {
         if (!confirm('Revoke this API key?')) return;
-        await deleteAgentKey(id);
+        try { await deleteAgentKey(id); }
+        catch (err) { showToast(err.message, 'error'); return; }
         await renderAgentKeyLists();
         showToast('Agent API key revoked.');
       }
@@ -2837,7 +2853,7 @@ function updateCredentialSecretStates() {
     const removing = pendingCredentialRemovals.has(name);
     state.textContent = field.value ? 'New value' : removing ? 'Removed when you save' : saved ? 'Saved' : 'Not set';
     state.classList.toggle('is-saved', saved && !removing);
-    field.placeholder = saved && !removing ? 'Leave empty to keep the saved value' : empty;
+    field.placeholder = saved && !removing ? 'Unchanged if empty' : empty;
     button.classList.toggle('hidden', !saved);
     button.textContent = removing ? 'Undo' : 'Remove';
   });
@@ -4494,10 +4510,20 @@ async function openCliSession(item, options = {}) {
     const res = await fetch(`${API_BASE}/api/ssh/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      // The server adds the saved credentials itself.
-      body: JSON.stringify({ itemId: item.id, portIp: ip, cols, rows, clearKnownHost: Boolean(options.clearKnownHost) }),
+      // The server adds the saved credentials itself, unless one was typed here.
+      body: JSON.stringify({ ...(options.typedPassword ? { host: ip, username, password: options.typedPassword } : { itemId: item.id, portIp: ip }), cols, rows, clearKnownHost: Boolean(options.clearKnownHost) }),
     });
     const data = await res.json();
+    if (res.status === 403 && data.reason === 'untrusted-source') {
+      const typedPassword = await openKeyPopup({
+        title: 'Saved credentials are not available here',
+        message: `${data.error} To connect anyway, type the password for ${target}. Labby does not store it.`,
+        mode: 'input',
+        action: 'Connect',
+        placeholder: 'Password',
+      });
+      if (typedPassword) return await openCliSession(item, { ...options, typedPassword });
+    }
     if (!res.ok) throw new Error(data.error || 'Could not start SSH session.');
     cliSession = data.sessionId;
     loadCliRemoteHistory();
@@ -8000,10 +8026,11 @@ if (clearAllMobile) clearAllMobile.addEventListener('click', async () => {
   if (!confirm('Delete all resources? This also clears all rack, location, custom theme and API key data.')) return;
   items = []; locations = []; racks = []; commandSnippets = []; selectedCommandSnippetId = null;
   replaceCustomThemes([]);
-  await clearAllAgentKeys();
+  const keysCleared = await clearAllAgentKeys();
   stopEditing();
   await saveItems();
-  showToast('All resources, custom themes and API keys cleared.');
+  if (keysCleared) showToast('All resources, custom themes and API keys cleared.');
+  else showToast('Resources and themes cleared. API keys can only be deleted from a trusted network or through Cloudflare Access.', 'error');
   render();
   if (typeof renderThemeLists === 'function') renderThemeLists();
   hideMobileViews();

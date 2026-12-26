@@ -621,7 +621,7 @@
           <img src="labby-unraid-icon.png" alt="" width="72" height="72" />
           <div>
             <strong>Labby Companion</strong>
-            <p>IP search, free addresses and credential updates right in the browser toolbar. Works in Chrome, Edge, Brave, Vivaldi and other Chromium browsers.</p>
+            <p>IP search, free addresses and your stored credentials right in the browser toolbar. Works in Chrome, Edge, Brave, Vivaldi and other Chromium browsers.</p>
           </div>
         </div>
         <a id="browser-ext-download" class="button browser-ext-download" href="downloads/labby-companion.json" download>Download ZIP</a>
@@ -630,7 +630,7 @@
           <li><b>Unpack the ZIP</b> into a folder that stays, e.g. <code>Documents\Labby Companion</code>.</li>
           <li>Open <code class="browser-ext-copy" data-copy="chrome://extensions" title="Click to copy">chrome://extensions</code> (Edge: <code class="browser-ext-copy" data-copy="edge://extensions" title="Click to copy">edge://extensions</code>) and turn on <b>Developer mode</b>.</li>
           <li>Click <b>Load unpacked</b> and choose the folder.</li>
-          <li>Create a key under <b>Config › API Keys</b> with <code>inventory:read</code>. Optional: <code>ping:run</code> for ping, <code>inventory:write</code> and <code>credentials:write</code> to set or remove credentials. Saved secrets are never shown.</li>
+          <li>Create a key under <b>Config › API Keys</b> with <code>inventory:read</code>. Optional: <code>ping:run</code> for ping, <code>credentials:read</code> for the password safe, plus <code>inventory:write</code> and <code>credentials:write</code> to edit credentials. Saved secrets are only sent to trusted networks or through Cloudflare Access.</li>
           <li>In the extension settings enter this Labby URL <code class="browser-ext-copy" id="browser-ext-url" title="Click to copy"></code> and the key, then click <b>Save &amp; test</b>.</li>
         </ol>
         <button id="browser-ext-api-keys" class="button secondary config-wide-action" type="button">Open API Keys</button>
