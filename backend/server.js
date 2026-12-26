@@ -9,19 +9,22 @@
  *  - Never persist one-time API key tokens, only hashes and metadata.
  *  - Agent key records are exported/imported only when encrypted by the client export key.
  *  - Validate scopes before every agent write or ping operation.
- *  - Credentials are write-only: no response, log or error message may contain
- *    password, privateKey or keyPassphrase. Send items only through
- *    redactItemCredentials() and save them only through mergeItemCredentials().
+ *  - Stored password, privateKey and keyPassphrase leave the server only through
+ *    GET /api/agent/inventory, for a key with credentials:read and a request
+ *    from a trusted source (trusted-source.js). Everything else sends items
+ *    through redactItemCredentials() and saves through mergeItemCredentials().
  */
 
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
+const { createTrustedSource } = require('./trusted-source');
 
 const app = express();
 const PORT = Number.parseInt(process.env.LABBY_BACKEND_PORT, 10) || 3001;
 const DATA_DIR = process.env.DATA_DIR || '/data';
 const DB_PATH = path.join(DATA_DIR, 'labby.json');
+const getTrustedSource = createTrustedSource();
 
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -60,6 +63,8 @@ app.use((req, res, next) => {
   const allowed = isCorsOriginAllowed(origin, req.path);
   if (allowed) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    // Lets the extension send its Cloudflare Access cookie. Websites never get this.
+    if (EXTENSION_ORIGIN_RE.test(origin)) res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     res.setHeader('Access-Control-Max-Age', '600');
@@ -117,7 +122,7 @@ function readDb() {
       items: Array.isArray(raw.items) ? raw.items : [],
       locations: Array.isArray(raw.locations) ? raw.locations : [],
       racks: Array.isArray(raw.racks) ? raw.racks : [],
-      agentKeys: Array.isArray(raw.agentKeys) ? raw.agentKeys.map(withoutRemovedScopes) : [],
+      agentKeys: Array.isArray(raw.agentKeys) ? raw.agentKeys : [],
       agentStatus: raw.agentStatus && typeof raw.agentStatus === 'object' ? raw.agentStatus : {},
       commandSnippets: Array.isArray(raw.commandSnippets) ? raw.commandSnippets : [],
       customThemes: normalizeCustomThemes(raw.customThemes),
@@ -162,12 +167,18 @@ function isAgentKeyExpired(key) {
   return !!key.expiresAt && Date.parse(key.expiresAt) <= Date.now();
 }
 
-// Labby 1.0.16 removed this scope. Older keys keep working without it.
-const REMOVED_AGENT_SCOPE = 'credentials:read';
-const REMOVED_SCOPE_ERROR = 'The scope credentials:read no longer exists. Stored secrets cannot be read through the API.';
+const READ_CREDENTIALS = 'credentials:read';
 
-function withoutRemovedScopes(key) {
-  return Array.isArray(key?.scopes) ? { ...key, scopes: key.scopes.filter((scope) => scope !== REMOVED_AGENT_SCOPE) } : key;
+const UNTRUSTED_HINT = 'Open Labby from a network in LABBY_TRUSTED_NETWORKS or through Cloudflare Access.';
+
+async function requireTrustedSource(req, res, next) {
+  if ((await getTrustedSource(req)).trusted) return next();
+  res.status(403).json({ error: `API keys can only be managed from a trusted source. ${UNTRUSTED_HINT}`, reason: 'untrusted-source' });
+}
+
+/** One line per access to stored secrets: who and which items, never values. */
+function logSecretAccess(action, source, details) {
+  console.log(`secret-access ${JSON.stringify({ time: new Date().toISOString(), action, via: source.via, source: source.identity, ...details })}`);
 }
 
 function publicAgentKey(key) {
@@ -209,11 +220,12 @@ function requireAgentScope(scope) {
 
 function agentHasScope(key, scope) {
   const scopes = Array.isArray(key?.scopes) ? key.scopes : [];
-  return scopes.includes(scope) || scopes.includes('*');
+  // The wildcard does not cover stored secrets, that scope must be named.
+  return scopes.includes(scope) || (scopes.includes('*') && scope !== READ_CREDENTIALS);
 }
 
-// ── Write-only credentials ─────────────────────────────────────────────────
-// Clients can set, replace and remove secrets but never read them back.
+// ── Stored credentials ─────────────────────────────────────────────────────
+// Clients can set, replace and remove secrets, but see only whether they are set.
 const CREDENTIAL_SECRETS = [
   { name: 'password', legacy: null, flag: 'hasPassword', clear: 'clearPassword' },
   { name: 'privateKey', legacy: 'sshPrivateKey', flag: 'hasPrivateKey', clear: 'clearPrivateKey' },
@@ -237,6 +249,14 @@ function redactItemCredentials(item) {
   };
   CREDENTIAL_SECRETS.forEach((secret) => { redacted[secret.flag] = Boolean(credentialSecret(credentials, secret)); });
   return { ...item, credentials: redacted };
+}
+
+/** Only for GET /api/agent/inventory after the scope and source checks. */
+function revealItemCredentials(item) {
+  const redacted = redactItemCredentials(item);
+  if (!redacted?.credentials) return redacted;
+  const values = Object.fromEntries(CREDENTIAL_SECRETS.map((secret) => [secret.name, credentialSecret(item.credentials, secret)]));
+  return { ...redacted, credentials: { ...redacted.credentials, ...values } };
 }
 
 function stripItemCredentials(item) {
@@ -265,8 +285,10 @@ function itemHosts(item) {
  *  - new value: replaces it
  *  - clearPassword / clearPrivateKey / clearKeyPassphrase = true: removes it
  *  - credentials: null removes everything
+ * echoesSecrets: the client may send back values it has read, so an identical
+ * password does not count as typed again.
  */
-function mergeItemCredentials(item, existingItem) {
+function mergeItemCredentials(item, existingItem, { echoesSecrets = false } = {}) {
   const stored = existingItem?.credentials && typeof existingItem.credentials === 'object' ? existingItem.credentials : null;
   const incoming = item.credentials;
   if (incoming === null) return { ...item, credentials: null };
@@ -286,16 +308,17 @@ function mergeItemCredentials(item, existingItem) {
 
   // Remember which addresses the password was saved for, see /api/ssh/start.
   delete next.passwordHosts;
-  if (credentialSecret(change, CREDENTIAL_SECRETS[0])) next.passwordHosts = itemHosts(item);
+  const typedPassword = credentialSecret(change, CREDENTIAL_SECRETS[0]);
+  if (typedPassword && !(echoesSecrets && typedPassword === stored?.password)) next.passwordHosts = itemHosts(item);
   else if (next.password) next.passwordHosts = Array.isArray(stored?.passwordHosts) ? stored.passwordHosts : itemHosts(existingItem);
   return { ...item, credentials: next };
 }
 
-function mergeCredentialsFromExisting(nextItems, existingItems) {
+function mergeCredentialsFromExisting(nextItems, existingItems, options) {
   const existingById = new Map(existingItems.filter(Boolean).map((item) => [String(item.id), item]));
   return nextItems
     .filter((item) => item && typeof item === 'object')
-    .map((item) => mergeItemCredentials(item, existingById.get(String(item.id))));
+    .map((item) => mergeItemCredentials(item, existingById.get(String(item.id)), options));
 }
 
 app.get('/api/agent-keys', (req, res) => {
@@ -303,13 +326,12 @@ app.get('/api/agent-keys', (req, res) => {
   res.json({ keys: data.agentKeys.map(publicAgentKey) });
 });
 
-app.post('/api/agent-keys', (req, res) => {
+app.post('/api/agent-keys', requireTrustedSource, (req, res) => {
   const body = req.body || {};
   const name = String(body.name || '').trim();
   if (!name) return res.status(400).json({ error: 'Name is required.' });
 
   const scopes = Array.isArray(body.scopes) ? body.scopes.map(String) : [];
-  if (scopes.includes(REMOVED_AGENT_SCOPE)) return res.status(400).json({ error: REMOVED_SCOPE_ERROR });
   const rawKey = `labby_${crypto.randomBytes(24).toString('hex')}`;
   const data = readDb();
   const entry = {
@@ -328,13 +350,10 @@ app.post('/api/agent-keys', (req, res) => {
   res.json({ key: publicAgentKey(entry), token: rawKey });
 });
 
-app.patch('/api/agent-keys/:id', (req, res) => {
+app.patch('/api/agent-keys/:id', requireTrustedSource, (req, res) => {
   const data = readDb();
   const key = data.agentKeys.find((entry) => entry.id === req.params.id);
   if (!key) return res.status(404).json({ error: 'API key not found.' });
-  if (Array.isArray(req.body.scopes) && req.body.scopes.map(String).includes(REMOVED_AGENT_SCOPE)) {
-    return res.status(400).json({ error: REMOVED_SCOPE_ERROR });
-  }
   if (typeof req.body.name === 'string') key.name = req.body.name.trim() || key.name;
   if (Array.isArray(req.body.scopes)) key.scopes = req.body.scopes.map(String);
   if (typeof req.body.expiresAt === 'string') key.expiresAt = normalizeAgentExpiry(req.body.expiresAt);
@@ -343,7 +362,7 @@ app.patch('/api/agent-keys/:id', (req, res) => {
   res.json({ key: publicAgentKey(key) });
 });
 
-app.delete('/api/agent-keys/:id', (req, res) => {
+app.delete('/api/agent-keys/:id', requireTrustedSource, (req, res) => {
   const data = readDb();
   const before = data.agentKeys.length;
   data.agentKeys = data.agentKeys.filter((entry) => entry.id !== req.params.id);
@@ -351,16 +370,27 @@ app.delete('/api/agent-keys/:id', (req, res) => {
   res.json({ ok: true, removed: before - data.agentKeys.length });
 });
 
-app.get('/api/agent/inventory', requireAgentScope('inventory:read'), (req, res) => {
+app.get('/api/agent/inventory', requireAgentScope('inventory:read'), async (req, res) => {
+  const mayRead = agentHasScope(req.agentKey, READ_CREDENTIALS);
+  const source = mayRead ? await getTrustedSource(req) : { trusted: false };
+  const reveal = mayRead && source.trusted;
+  // Without the values, keys with a credentials scope still see which are set.
+  const showItem = reveal ? revealItemCredentials
+    : (mayRead || agentHasScope(req.agentKey, 'credentials:write') ? redactItemCredentials : stripItemCredentials);
   const data = readDb();
-  // Keys that may write credentials see which secrets are set, never the values.
-  const canWriteCredentials = agentHasScope(req.agentKey, 'credentials:write');
+  res.setHeader('Cache-Control', 'no-store');
+  if (mayRead) {
+    const itemIds = data.items.filter((item) => CREDENTIAL_SECRETS.some((secret) => credentialSecret(item?.credentials, secret))).map((item) => item.id);
+    // The refused address helps to find the right LABBY_TRUSTED_NETWORKS value.
+    logSecretAccess(reveal ? 'inventory' : 'refused', source, { key: req.agentKey.name, ...(reveal ? { itemIds } : {}) });
+  }
   res.json({
-    items: data.items.map(canWriteCredentials ? redactItemCredentials : stripItemCredentials),
+    items: data.items.map(showItem),
     locations: data.locations,
     racks: data.racks,
     agentStatus: data.agentStatus,
-    credentials: 'excluded',
+    credentials: reveal ? 'included' : 'excluded',
+    credentialsReason: reveal ? null : (mayRead ? 'untrusted-source' : 'missing-scope'),
     // The calling key's own scopes, so clients can hide actions it may not use.
     scopes: Array.isArray(req.agentKey.scopes) ? req.agentKey.scopes : [],
   });
@@ -371,7 +401,7 @@ app.put('/api/agent/inventory', requireAgentScope('inventory:write'), (req, res)
   const data = readDb();
   if (Array.isArray(body.items)) {
     const items = agentHasScope(req.agentKey, 'credentials:write') ? body.items : body.items.map(stripItemCredentials);
-    data.items = mergeCredentialsFromExisting(items, data.items);
+    data.items = mergeCredentialsFromExisting(items, data.items, { echoesSecrets: true });
   }
   data.locations = Array.isArray(body.locations) ? body.locations : data.locations;
   data.racks = Array.isArray(body.racks) ? body.racks : data.racks;
@@ -1203,12 +1233,20 @@ function sshLoginForItem(body) {
   const notice = password && !passwordAllowed && login.authMethod === 'password'
     ? 'Labby: the address of this resource changed after its password was saved, so the saved password was not used.\r\nEnter it below, or save it again in the resource settings.\r\n\r\n'
     : '';
-  return { login, notice };
+  const secretUsed = Boolean(login.password || login.privateKey || login.keyPassphrase);
+  return { login, notice, secretUsed };
 }
 
 app.post('/api/ssh/start', async (req, res) => {
   const forItem = req.body?.itemId ? sshLoginForItem(req.body) : null;
   if (forItem?.error) return res.status(forItem.status).json({ error: forItem.error });
+  if (forItem?.secretUsed) {
+    const source = await getTrustedSource(req);
+    if (!source.trusted) {
+      return res.status(403).json({ error: `Saved credentials can only be used from a trusted source. ${UNTRUSTED_HINT}`, reason: 'untrusted-source' });
+    }
+    logSecretAccess('ssh-start', source, { itemIds: [String(req.body.itemId)] });
+  }
   const login = forItem ? forItem.login : (req.body || {});
   const host = safeSshHost(login.host);
   const username = safeSshUser(login.username);

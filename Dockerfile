@@ -24,7 +24,7 @@ RUN apk add --no-cache \
 COPY backend/package.json ./backend/package.json
 RUN cd backend && npm install --omit=dev
 
-COPY backend/server.js ./backend/server.js
+COPY backend/*.js ./backend/
 COPY app/ /usr/share/nginx/html/
 COPY --from=extension /out/ /usr/share/nginx/html/downloads/
 COPY nginx/default.conf /etc/nginx/http.d/default.conf

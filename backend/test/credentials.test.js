@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { SECRETS, TOKENS, startServer, leaks, sha256 } = require('./helpers');
+const { FOREIGN, SECRETS, TOKENS, startServer, leaks, sha256 } = require('./helpers');
 
 function withServer(name, fn) {
   test(name, async () => {
@@ -21,7 +21,7 @@ async function saveCredentials({ call }, id, credentials, itemPatch = {}) {
 }
 
 // ── Reading ────────────────────────────────────────────────────────────────
-withServer('GET /api/data contains no secrets and no key hashes', async ({ call }) => {
+withServer('GET /api/data contains no secrets and no key hashes, also from a trusted network', async ({ call }) => {
   const res = await call('GET', '/api/data');
   assert.equal(res.status, 200);
   assert.deepEqual(leaks(res.text), []);
@@ -35,20 +35,6 @@ withServer('GET /api/data contains no secrets and no key hashes', async ({ call 
   assert.equal(res.json.agentKeys.length, 5);
   assert.ok(res.json.agentKeys.every((key) => !('hash' in key)));
   assert.ok(!res.text.includes(sha256(TOKENS.wildcard)));
-});
-
-withServer('GET /api/agent/inventory never contains secrets, whatever the scopes', async ({ call }) => {
-  for (const [name, token] of Object.entries(TOKENS)) {
-    const res = await call('GET', '/api/agent/inventory', { token });
-    assert.equal(res.status, 200, name);
-    assert.deepEqual(leaks(res.text), [], name);
-    assert.equal(res.json.credentials, 'excluded', name);
-    assert.ok(!res.json.scopes.includes('credentials:read'), name);
-  }
-  const full = await call('GET', '/api/agent/inventory', { token: TOKENS.full });
-  assert.equal(itemOf(full.json, 'srv-1').credentials.hasPassword, true);
-  const reader = await call('GET', '/api/agent/inventory', { token: TOKENS.reader });
-  assert.ok(!reader.text.includes('test-user'), 'no credential metadata without credentials:write');
 });
 
 withServer('other read endpoints contain no secrets', async ({ call }) => {
@@ -68,18 +54,24 @@ withServer('malformed JSON is not echoed in the answer or the log', async ({ cal
 });
 
 // ── Agent keys ─────────────────────────────────────────────────────────────
-withServer('agent keys cannot get credentials:read', async ({ call, db }) => {
-  const created = await call('POST', '/api/agent-keys', { body: { name: 'x', scopes: ['inventory:read', 'credentials:read'] } });
-  assert.equal(created.status, 400);
-  const patched = await call('PATCH', '/api/agent-keys/reader', { body: { scopes: ['credentials:read'] } });
-  assert.equal(patched.status, 400);
-  assert.equal(db().agentKeys.length, 5);
-  assert.equal((await call('POST', '/api/agent-keys', { body: { name: 'x', scopes: ['credentials:write'] } })).status, 200);
+withServer('keys can only be managed from a trusted source', async ({ call, db }) => {
+  const body = { name: 'x', scopes: ['inventory:read', 'credentials:read'] };
+  const before = JSON.stringify(db().agentKeys);
+  for (const [method, url] of [['POST', '/api/agent-keys'], ['PATCH', '/api/agent-keys/reader'], ['DELETE', '/api/agent-keys/reader']]) {
+    const res = await call(method, url, { body, from: FOREIGN });
+    assert.equal(res.status, 403, method);
+    assert.equal(res.json.reason, 'untrusted-source');
+  }
+  assert.equal(JSON.stringify(db().agentKeys), before);
+  assert.equal((await call('GET', '/api/agent-keys', { from: FOREIGN })).status, 200);
+  const created = await call('POST', '/api/agent-keys', { body });
+  assert.equal(created.status, 200);
+  assert.equal((await call('PATCH', `/api/agent-keys/${created.json.key.id}`, { body: { enabled: false } })).status, 200);
+  assert.equal((await call('DELETE', `/api/agent-keys/${created.json.key.id}`)).json.removed, 1);
 });
 
 withServer('POST /api/data cannot change agent keys', async ({ call, db }) => {
-  // The removed scope disappears from stored keys on the first save.
-  const before = db().agentKeys.map((key) => ({ ...key, scopes: key.scopes.filter((scope) => scope !== 'credentials:read') }));
+  const before = db().agentKeys;
   const injected = [{ id: 'evil', name: 'evil', hash: sha256('evil'), scopes: ['*'], enabled: true, expiresAt: '2099-01-01T00:00:00.000Z' }];
   await call('POST', '/api/data', { body: { items: db().items, agentKeys: injected } });
   assert.deepEqual(db().agentKeys, before);
@@ -156,6 +148,18 @@ withServer('ssh with itemId refuses hosts that do not belong to the item', async
   assert.deepEqual(fakeCalls(), []);
 });
 
+withServer('ssh with stored credentials needs a trusted source', async ({ call, fakeCalls, waitForFakeCall }) => {
+  for (const itemId of ['srv-1', 'key-1']) {
+    const res = await call('POST', '/api/ssh/start', { body: { itemId }, from: FOREIGN });
+    assert.equal(res.status, 403);
+    assert.equal(res.json.reason, 'untrusted-source');
+  }
+  assert.deepEqual(fakeCalls(), []);
+  const typed = await call('POST', '/api/ssh/start', { body: { host: '192.0.2.10', username: 'me', password: 'typed' }, from: FOREIGN });
+  assert.equal(typed.status, 200);
+  assert.equal((await waitForFakeCall(1)).sshpass, 'typed');
+});
+
 withServer('ssh with itemId uses the stored credentials on the server', async ({ call, waitForFakeCall }) => {
   const res = await call('POST', '/api/ssh/start', { body: { itemId: 'srv-1' } });
   assert.equal(res.status, 200);
@@ -197,6 +201,16 @@ withServer('a stored password is not sent to an address added after it was saved
   await saveCredentials(server, 'srv-1', { password: 'TEST_NEW_9f2c' });
   await call('POST', '/api/ssh/start', { body: { itemId: 'srv-1' } });
   assert.equal((await waitForFakeCall(2)).sshpass, 'TEST_NEW_9f2c');
+});
+
+withServer('sending a password back unchanged does not approve a new address', async ({ call, stored }) => {
+  const read = async () => (await call('GET', '/api/agent/inventory', { token: TOKENS.secretReader })).json.items;
+  const items = await read();
+  assert.ok(!JSON.stringify(items).includes('passwordHosts'));
+  items[0].ip = '198.51.100.66';
+  await call('PUT', '/api/agent/inventory', { token: TOKENS.full, body: { items } });
+  await call('PUT', '/api/agent/inventory', { token: TOKENS.full, body: { items: await read() } });
+  assert.deepEqual(stored('srv-1').passwordHosts, ['192.0.2.10', '192.0.2.20']);
 });
 
 withServer('the stored SMB password is only used for the server it was saved for', async ({ call, fakeCalls }) => {

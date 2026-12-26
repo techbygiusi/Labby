@@ -16,7 +16,16 @@ const SECRETS = {
   legacyPassphrase: 'TEST_LEGACY_PHRASE_9f2c',
 };
 const MARKERS = ['TEST_PW_9f2c', 'TEST_KEY_9f2c', 'TEST_PHRASE_9f2c', 'TEST_LEGACY_KEY_9f2c', 'TEST_LEGACY_PHRASE_9f2c', 'TEST_NEW_9f2c', 'TEST_SMB_9f2c'];
-const TOKENS = { wildcard: 'labby_test_wildcard', oldReader: 'labby_test_oldreader', reader: 'labby_test_reader', writer: 'labby_test_writer', full: 'labby_test_full' };
+const LAN = '10.10.20.5';
+const FOREIGN = '203.0.113.9';
+const CF = { team: 'test-team.cloudflareaccess.com', aud: 'test-audience-tag' };
+const TRUST_ENV = {
+  LABBY_TRUSTED_NETWORKS: '10.10.20.0/24, fd00:1::/64',
+  LABBY_TRUSTED_PROXIES: '10.10.30.2',
+  LABBY_CF_ACCESS_TEAM_DOMAIN: CF.team,
+  LABBY_CF_ACCESS_AUD: CF.aud,
+};
+const TOKENS = { wildcard: 'labby_test_wildcard', secretReader: 'labby_test_secretreader', reader: 'labby_test_reader', writer: 'labby_test_writer', full: 'labby_test_full' };
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 
 const agentKey = (id, scopes) => ({
@@ -41,7 +50,7 @@ function seed() {
     locations: [], racks: [],
     agentKeys: [
       agentKey('wildcard', ['*']),
-      agentKey('oldReader', ['inventory:read', 'credentials:read']),
+      agentKey('secretReader', ['inventory:read', 'credentials:read']),
       agentKey('reader', ['inventory:read']),
       agentKey('writer', ['inventory:read', 'inventory:write']),
       agentKey('full', ['inventory:read', 'inventory:write', 'credentials:write']),
@@ -79,7 +88,7 @@ if (!args.includes('-A')) setTimeout(() => {}, 1500);
   return { bin, calls: () => { try { return fs.readFileSync(record, 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } } };
 }
 
-async function startServer({ data = seed() } = {}) {
+async function startServer({ data = seed(), env = TRUST_ENV, jwks = { keys: [] } } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'labby-test-'));
   const dataDir = path.join(dir, 'data');
   fs.mkdirSync(dataDir);
@@ -87,8 +96,17 @@ async function startServer({ data = seed() } = {}) {
   fs.writeFileSync(dbPath, JSON.stringify(data));
   const fake = installFakeCommands(dir);
   const port = await freePort();
-  const proc = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PATH: `${fake.bin}:${process.env.PATH}`, DATA_DIR: dataDir, LABBY_BACKEND_PORT: String(port), NODE_ENV: 'production' },
+  // Cloudflare is not contacted: fetch in the server answers from this file.
+  const jwksPath = path.join(dir, 'jwks.json');
+  const jwksCalls = path.join(dir, 'jwks-calls');
+  fs.writeFileSync(jwksPath, JSON.stringify(jwks));
+  fs.writeFileSync(path.join(dir, 'fake-fetch.js'), `const fs = require('fs');
+globalThis.fetch = async (url) => {
+  fs.appendFileSync(${JSON.stringify(jwksCalls)}, url + '\\n');
+  return new Response(fs.readFileSync(${JSON.stringify(jwksPath)}));
+};`);
+  const proc = spawn(process.execPath, ['--require', path.join(dir, 'fake-fetch.js'), path.join(__dirname, '..', 'server.js')], {
+    env: { ...process.env, ...env, PATH: `${fake.bin}:${process.env.PATH}`, DATA_DIR: dataDir, LABBY_BACKEND_PORT: String(port), NODE_ENV: 'production' },
   });
   let log = '';
   proc.stdout.on('data', (chunk) => { log += chunk; });
@@ -102,20 +120,23 @@ async function startServer({ data = seed() } = {}) {
     }
   }
 
-  async function call(method, url, { body, raw, token } = {}) {
+  // Like the bundled nginx: loopback connection plus X-Real-IP with the client.
+  async function call(method, url, { body, raw, token, from = LAN, headers = {} } = {}) {
     const res = await fetch(base + url, {
       method,
-      headers: { ...(body !== undefined || raw ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { ...(body !== undefined || raw ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(from ? { 'X-Real-IP': from } : {}), ...headers },
       body: raw || (body === undefined ? undefined : JSON.stringify(body)),
     });
     const text = await res.text();
     let json = null;
     try { json = JSON.parse(text); } catch {}
-    return { status: res.status, text, json };
+    return { status: res.status, headers: res.headers, text, json };
   }
 
   return {
-    call, dataDir,
+    call, dataDir, port,
+    setJwks: (value) => fs.writeFileSync(jwksPath, JSON.stringify(value)),
+    jwksCalls: () => { try { return fs.readFileSync(jwksCalls, 'utf8').trim().split('\n'); } catch { return []; } },
     log: () => log,
     db: () => JSON.parse(fs.readFileSync(dbPath, 'utf8')),
     stored: (id) => JSON.parse(fs.readFileSync(dbPath, 'utf8')).items.find((item) => item.id === id)?.credentials,
@@ -141,4 +162,4 @@ async function startServer({ data = seed() } = {}) {
 /** Test secrets that appear in a text. */
 const leaks = (text) => MARKERS.filter((marker) => text.includes(marker));
 
-module.exports = { SECRETS, TOKENS, startServer, seed, leaks, sha256 };
+module.exports = { LAN, FOREIGN, CF, SECRETS, TOKENS, startServer, seed, leaks, sha256 };
