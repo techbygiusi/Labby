@@ -8,6 +8,13 @@ services:
       - "8080:80"
     environment:
       - DATA_DIR=/data
+      # Saved passwords and SSH keys are only released to trusted sources, and
+      # API keys can only be managed from there. Nothing is trusted by default.
+      # See "Trusted sources" in the README.
+      # - LABBY_TRUSTED_NETWORKS=10.10.20.0/24,192.168.1.0/24
+      # - LABBY_TRUSTED_PROXIES=10.10.20.2/32
+      # - LABBY_CF_ACCESS_TEAM_DOMAIN=myteam.cloudflareaccess.com
+      # - LABBY_CF_ACCESS_AUD=your-application-audience-tag
     volumes:
       - labby-data:/data
     restart: unless-stopped

@@ -185,7 +185,7 @@ IP View gives a subnet-oriented overview of your used addresses.
 Labby ships a Chromium extension for Chrome, Edge, Brave, Vivaldi and other Chromium browsers. Download it in Labby under **Config › Browser Extension**, the dialog also contains a short install guide.
 
 - **IP Search:** same search and subnet grouping as IP View, next free addresses per subnet, copy, open and ping
-- **Credentials:** password safe over the credentials stored in Labby, shown only when the API key has `credentials:read`; add, edit and remove with `inventory:write` + `credentials:write`
+- **Credentials:** password safe over the credentials stored in Labby, shown when the API key has `credentials:read` and the browser is in a [trusted network or signed in to Cloudflare Access](#trusted-sources); add, edit and remove with `inventory:write` + `credentials:write`
 - Follows the active Labby theme, including custom themes
 - Right-click lookup of selected text, `labby` keyword in the address bar, `Alt+Shift+L`
 - Uses only the scoped Agent API; credentials are never stored in the browser
@@ -237,7 +237,13 @@ status:read
 status:write
 ping:run
 config:read
+credentials:read
+credentials:write
 ```
+
+- `credentials:read` returns saved passwords, SSH keys and passphrases, but only to a [trusted source](#trusted-sources). It must be selected explicitly, `*` does not include it.
+- `credentials:write` sets, replaces and removes secrets. It does not allow reading them.
+- Keys can only be created, changed and deleted from a trusted source.
 
 ### API key expiration
 
@@ -260,13 +266,10 @@ After closing the API Key view, the full token cannot be recovered. Revoke the o
 
 ### API key backup policy
 
-API key records are included in Labby config exports only inside the encrypted secrets bundle.
+- API keys are not part of manual config exports and are not imported from older files. Create them again in Labby.
+- Encrypted server backups (**Config → Backup Config**) contain the stored key records, so existing tokens keep working after a restore.
+- Raw one-time API tokens are never stored or shown again.
 
-- The correct export key is required to restore API key records
-- Raw one-time API tokens are never exported or shown again
-- An already copied token can continue to work after import because its stored key record is restored
-- Imported keys still follow their original expiration and enabled state
-- Credentials, SSH private keys and API key records use the same encrypted export flow
 ---
 
 ## 🔌 Agent API Endpoints
@@ -286,6 +289,25 @@ GET  /api/agent/status
 POST /api/agent/status
 POST /api/agent/ping
 ```
+
+### Credentials in the Agent API
+
+`GET /api/agent/inventory` reports whether secrets are part of the answer:
+
+| `credentials` | `credentialsReason` | Meaning |
+| --- | --- | --- |
+| `included` | `null` | `credentials:read` and trusted source: values are included |
+| `excluded` | `missing-scope` | The key has no `credentials:read` |
+| `excluded` | `untrusted-source` | The request does not come from a trusted source |
+
+Without the values, keys with a credentials scope see `hasPassword`, `hasPrivateKey` and `hasKeyPassphrase` instead.
+
+`PUT /api/agent/inventory` merges secrets field by field:
+
+- A missing or empty `password`, `privateKey` or `keyPassphrase` keeps the saved value.
+- A new value replaces it.
+- `clearPassword`, `clearPrivateKey` or `clearKeyPassphrase` set to `true` removes one secret.
+- `credentials: null` removes all credentials of the resource.
 
 Example agent prompt:
 
@@ -354,12 +376,14 @@ The Config menu provides manual export/import, encrypted backups, themes, API ke
 - Custom themes and the active theme
 - Tutorial status
 - Backup Config settings and recent backup logs
-- Credentials, SSH private keys and API key records inside the encrypted secrets bundle
+- User names, notes and access flags of credentials, without any secrets
 
 Backup Config export includes the schedule, retention, selected target and non-secret SMB settings such as server, share, folder, username, domain, port, encryption and guest access.
 
 ### Not included in the manual export
 
+- Saved passwords, SSH private keys and key passphrases (only in the encrypted server backups)
+- API key records
 - The saved SMB password
 - `/data/backup.key`
 - Existing `.labbybackup` files
@@ -367,9 +391,9 @@ Backup Config export includes the schedule, retention, selected target and non-s
 
 ### Import behavior
 
-Import restores the exported resources, racks, themes, command snippets, Agent API key records, Backup Config settings and recent backup logs.
+Import restores the exported resources, racks, themes, command snippets, Backup Config settings and recent backup logs.
 
-Encrypted credentials and API key records require the export key shown when the file was created. Raw API tokens cannot be displayed or recovered, but an already copied token can continue to work after import while its restored key record is enabled and not expired.
+Secrets that are already saved for a resource stay unchanged when the file contains none. Files from Labby 1.0.15 and older can contain encrypted credentials: they are imported with the export key shown when the file was created. API key records in those files are ignored.
 
 The SMB password must be entered again after import. Existing encrypted `.labbybackup` files still require the original `/data/backup.key`.
 
@@ -435,6 +459,52 @@ The web app and the API are served from the same origin, so no CORS setup is nee
       - CORS_ORIGINS=https://labby.example.com,http://192.168.1.5:8080
 ```
 
+<a id="trusted-sources"></a>
+
+### Trusted sources
+
+Labby has no login. Saved passwords, SSH keys and passphrases are therefore only released to trusted sources, and only through the Agent API with a key that has `credentials:read`. The web app never receives them. A trusted source is also needed to:
+
+- create, change or delete API keys
+- open an SSH session with saved credentials (typing a password works from everywhere)
+
+**By default nothing is trusted.** Configure it with environment variables:
+
+| Variable | Example | Meaning |
+| --- | --- | --- |
+| `LABBY_TRUSTED_NETWORKS` | `10.10.20.0/24,192.168.1.0/24` | Comma-separated networks (CIDR, IPv4 or IPv6) of your own devices |
+| `LABBY_TRUSTED_PROXIES` | `10.10.20.2/32` | Your own reverse proxies. Only for these is `X-Forwarded-For` used to find the real client |
+| `LABBY_CF_ACCESS_TEAM_DOMAIN` | `myteam.cloudflareaccess.com` | Cloudflare Access team domain |
+| `LABBY_CF_ACCESS_AUD` | `your-application-audience-tag` | Application Audience (AUD) Tag of the Access application |
+
+**Access from the LAN only**
+
+```yaml
+    environment:
+      - DATA_DIR=/data
+      - LABBY_TRUSTED_NETWORKS=10.10.20.0/24
+```
+
+**LAN plus Cloudflare Tunnel with Cloudflare Access**
+
+```yaml
+    environment:
+      - DATA_DIR=/data
+      - LABBY_TRUSTED_NETWORKS=10.10.20.0/24
+      - LABBY_CF_ACCESS_TEAM_DOMAIN=myteam.cloudflareaccess.com
+      - LABBY_CF_ACCESS_AUD=your-application-audience-tag
+```
+
+Good to know:
+
+- Requests through Cloudflare never count as LAN, even if `cloudflared` runs in your LAN. They need a valid Cloudflare Access token, which Labby checks itself. For that the container must reach `https://<team-domain>/cdn-cgi/access/certs`.
+- A reverse proxy inside a trusted network must be listed in `LABBY_TRUSTED_PROXIES` and must send `X-Forwarded-For`. Otherwise all of its visitors look like the proxy and would be trusted.
+- If a proxy sits between `cloudflared` and Labby, it must pass on the `Cf-*` headers.
+- With a Tailscale subnet route, clients usually appear with the address of the subnet router. Leave that address out of the trusted networks if not everyone in the tailnet should be trusted.
+- Some setups hide the client address, for example Docker Desktop: every visitor then appears as the Docker gateway (such as `172.17.0.1`). Do not trust that address, because it would include everyone.
+- The container log has one `secret-access` line per access with time, key name, source and resource IDs, never with values. A line with `"action":"refused"` shows the address Labby sees, which helps to find the right network.
+- A saved password is only used for the addresses its resource had when the password was saved. After an address change, the SSH console asks for it until you save it again.
+
 ### Built-in local and SMB/NAS backups
 
 Labby can write encrypted `.labbybackup` files either to the local `/data/backups` directory or directly to an SMB/NAS share configured in **Config → Backup Config**.
@@ -449,7 +519,7 @@ To configure a network destination:
 
 The connection test uploads and removes a temporary file. The backup account therefore needs permission to list, create, read and delete files in the selected destination. The Labby container must also be able to resolve and reach the SMB server over the configured port.
 
-The SMB password is encrypted and stored only in the persistent `/data` volume. It is never returned by the API and is not included in configuration exports. Keep `/data/backup.key` in a separate secure backup: encrypted `.labbybackup` files cannot be restored after a complete data-volume loss without that key.
+The SMB password is encrypted and stored only in the persistent `/data` volume. It is never returned by the API, is not included in configuration exports and is only used for the server and port it was saved for. Enter it again after changing them. Keep `/data/backup.key` in a separate secure backup: encrypted `.labbybackup` files cannot be restored after a complete data-volume loss without that key.
 
 ### Stop
 
@@ -543,6 +613,8 @@ app/
 
 backend/
   server.js           # Express API, JSON file storage, SSH bridge and Agent API
+  trusted-source.js   # Trusted networks, own proxies and Cloudflare Access
+  test/               # API tests, run with: cd backend && npm install && npm test
   package.json
   Dockerfile          # Optional backend-only development image
 
@@ -607,7 +679,7 @@ For a portable manual snapshot, use:
 Config → Export Config
 ```
 
-The JSON export contains resources, locations, racks, networks, themes, command snippets, Agent API key records, Backup Config settings and recent backup logs. Credentials, SSH private keys and API key records are included only inside the encrypted secrets bundle and require the displayed export key during import.
+The JSON export contains resources, locations, racks, networks, themes, command snippets, Backup Config settings and recent backup logs. It does not contain saved passwords, SSH private keys, passphrases or API keys. Use the encrypted server backups or a full volume backup for those.
 
 Backup Config includes the schedule, retention, storage target and non-secret SMB connection settings. The saved SMB password, `/data/backup.key` and existing `.labbybackup` files are not included.
 
@@ -647,6 +719,7 @@ Recommended options:
 - Put Labby behind **Cloudflare Access** or a similar identity-aware proxy
 - Expose Labby only through a private overlay network such as **Tailscale**
 - Use a reverse proxy with strong authentication in front of Labby
+- Set `LABBY_TRUSTED_NETWORKS` only to networks in which you trust every device, see [Trusted sources](#trusted-sources)
 - Use HTTPS for any access outside localhost or a fully trusted LAN
 - Keep Agent API keys scoped tightly and use short expiration times
 
@@ -660,7 +733,9 @@ Internet → Cloudflare Access → Reverse Proxy → Labby
 Your devices → Tailscale Network → Labby
 ```
 
-Do not publish an unprotected Labby instance directly to the internet. Labby may contain infrastructure details, IP addresses, URLs, encrypted credentials, API-key records and console access.
+Do not publish an unprotected Labby instance directly to the internet. Labby may contain infrastructure details, IP addresses, URLs and console access, and everyone who can open it can change the inventory.
+
+Saved passwords, SSH keys and passphrases leave the server only for trusted sources. They are currently stored **in plain text** in `/data/labby.json`, so protect the volume and copies of it. The encrypted `.labbybackup` files and the SMB password are encrypted with `/data/backup.key`.
 
 ---
 
@@ -713,7 +788,9 @@ General rules:
 - Old localStorage exports from older Labby versions can be imported via **Config → Import Config**
 - For multi-user or team setups, run Labby behind a reverse proxy with authentication
 - Rack data, command snippets, custom themes, active theme, agent status, Backup Config settings and recent backup logs are included in JSON export/import
-- Credentials, SSH private keys and API key records are included only as encrypted secrets when an export key is used
+- Saved passwords, SSH private keys and key passphrases are never shown in the web app. It shows whether they are set and lets you replace or remove them
+- Credentials are stored in plain text in the database (`/data/labby.json`); only server backups and the SMB password are encrypted
+- Manual exports contain no secrets and no API keys
 - The SMB password, backup key, backup files and raw API tokens are not included in manual config exports
 
 ---

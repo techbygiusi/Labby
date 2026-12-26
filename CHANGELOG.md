@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.0.16
+
+**Please update.** This release changes who can access saved credentials. After updating:
+
+1. Set `LABBY_TRUSTED_NETWORKS` (or Cloudflare Access). Without it nobody can read credentials, use them for SSH or manage API keys.
+2. Change all passwords and SSH keys saved in Labby. Up to 1.0.15 they could be read over the network without signing in.
+3. Check all API keys under **Config › API Keys** and delete the ones you do not know.
+
+### 🔒 Security
+- Saved passwords, SSH keys and passphrases are no longer sent to the web app
+- The Agent API returns them only for keys with `credentials:read` and only to trusted sources: networks in `LABBY_TRUSTED_NETWORKS` or requests with a valid Cloudflare Access token
+- `*` no longer includes `credentials:read`
+- API keys can only be created, changed and deleted from a trusted source; saving the inventory cannot change them, and key hashes are no longer sent out
+- SSH sessions with saved credentials are opened by the server, only from trusted sources and only to addresses of that resource
+- A saved password is only used for the addresses its resource had when it was saved; the SMB password only for its server and port
+- Access to saved secrets is logged with time, key, source and resource IDs, never with values
+- Error messages no longer quote invalid requests, and secrets are no longer kept in browser storage when saving fails
+
+### 🔧 Changed
+- Credential form: shows "Saved" or "Not set", secrets can be replaced or removed; empty fields keep the saved value
+- Copying a resource no longer copies its secrets
+- The CLI button "Paste sudo pw" is now "Send sudo pw" and asks for the password
+- Config export contains no secrets and no API keys; both are part of the encrypted server backups. Older exports with encrypted credentials can still be imported
+- `PUT /api/agent/inventory` keeps secrets that are missing or empty; use the `clear…` flags or `credentials: null` to remove them
+
+### 🧩 Labby Companion browser extension (0.4.8)
+- Shows why credentials are not available
+- Works behind Cloudflare Access when you are signed in there with the same browser
+- Credentials can be changed without permission to read them
+
+### ⚙️ New environment variables
+- `LABBY_TRUSTED_NETWORKS`, `LABBY_TRUSTED_PROXIES`, `LABBY_CF_ACCESS_TEAM_DOMAIN`, `LABBY_CF_ACCESS_AUD`, see "Trusted sources" in the README
+
 ## 1.0.15
 
 ### 🧩 Labby Companion browser extension (0.4.7)

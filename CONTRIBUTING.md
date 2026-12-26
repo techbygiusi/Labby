@@ -9,6 +9,8 @@ app/index.html      App shell, dialogs, templates and mobile views
 app/styles.css      Theme variables, desktop layout, mobile UX and rack styles
 app/script.js       UI state, rendering, import/export, rack editor and Agent API UI
 backend/server.js   JSON persistence, Agent API keys, scoped agent endpoints
+backend/trusted-source.js  Decides who may receive stored secrets
+backend/test/       API tests (cd backend && npm install && npm test)
 website/            Public demo website and wiki pages, demo package only
 ```
 
