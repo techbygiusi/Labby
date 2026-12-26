@@ -16,7 +16,7 @@ const path = require('path');
 const fs = require('fs');
 
 const app = express();
-const PORT = 3001;
+const PORT = Number.parseInt(process.env.LABBY_BACKEND_PORT, 10) || 3001;
 const DATA_DIR = process.env.DATA_DIR || '/data';
 const DB_PATH = path.join(DATA_DIR, 'labby.json');
 
